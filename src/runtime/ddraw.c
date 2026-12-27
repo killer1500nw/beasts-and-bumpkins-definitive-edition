@@ -151,6 +151,11 @@ static double g_zoom = 1;                /* what the player wants, and what is s
 static double g_z = 1;
 static int g_redraw;                     /* a state was loaded */
 uint32_t bb_map_w = 640, bb_map_h = 480, bb_map_top = 41;
+/* How deep into the land the game looks for things to move and draw. It has 48
+ * rows, of 20 lines each: a screen of 480 and as much again for what stands
+ * below it and is tall. Of a view zoomed out that is not all: whoever walked
+ * past it kept the last picture drawn of them, and stood still on the screen. */
+uint32_t bb_map_deep(void) { return ((bb_map_h + 480) / 20 << 16) - 1; }
 uint32_t bb_held[6];                     /* the pointer as it was, while it is the map's */
 uint32_t bb_big(uint32_t v) { return (uint32_t)(int)floor((int)v * g_z + 0.5); }
 uint32_t bb_small(uint32_t v) { return (uint32_t)(int)floor((int)v / g_z + 0.5); }

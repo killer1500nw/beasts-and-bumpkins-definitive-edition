@@ -57,6 +57,7 @@ PATCHES = [
     (0x0042AC6C, 'MEM32(esp + 0x10)', 'bb_panel_x(MEM32(esp + 0x10))'),                  # hints
     (0x0042AC27, 'MEM32(0x5F90E8)', 'bb_panel_y(MEM32(esp + 0x10))'),
     (0x004057E4, 'MEM32(0x5F90E8)', 'bb_panel_y(MEM32(0x4846B8))'),                       # what a right drag scrolls
+    (0x0040BA0A, '0x002FFFFFu', 'bb_map_deep()'), (0x0040BAD3, '0x2FFFFF', 'bb_map_deep()'), (0x0040BB75, '0x002FFFFFu', 'bb_map_deep()'),   # things that far down
     (0x0040BE27, 'MEM32(0x5F90E8)', 'bb_map_h'),                                  # the map to the bottom
     (0x0041AA01, 'MEM32(eax + 0x44)', '%du' % (BB_TILE + 1)),                            # how far it scrolls
     # the screen's edges scroll the map over the panel too
@@ -153,7 +154,7 @@ def patch():
                 'void bb_panel_begin(void); void bb_panel_end(uint32_t); uint32_t bb_panel_x(uint32_t); uint32_t bb_panel_y(uint32_t);\n'
                 'uint32_t bb_panel_side(void); void bb_face_begin(void); void bb_face_end(uint32_t); void bb_face_click(void);\n'
                 'void bb_bar_food(void); void bb_bar_hint(void); void bb_jobs_draw(void); void bb_wheel_hint(void); uint32_t bb_wheel_down(void); void bb_left_up(void); void bb_right_down(void); void bb_right_up(void); void bb_menu_page(void); void bb_menu_pick(void);\n'
-                'extern uint32_t bb_map_w, bb_map_h, bb_map_top, bb_held[6]; uint32_t bb_big(uint32_t); uint32_t bb_small(uint32_t); uint32_t bb_scroll(uint32_t); void bb_map_pass(void); void bb_box_begin(uint32_t);\n') + text[i:]
+                'extern uint32_t bb_map_w, bb_map_h, bb_map_top, bb_held[6]; uint32_t bb_map_deep(void); uint32_t bb_big(uint32_t); uint32_t bb_small(uint32_t); uint32_t bb_scroll(uint32_t); void bb_map_pass(void); void bb_box_begin(uint32_t);\n') + text[i:]
         if re.search(r'bb_(choose|computer|target|net_|group_|me|my|fog|team|lines)', text) and NET not in text:
             i = text.index('\n', text.rfind('#include')) + 1
             text = text[:i] + NET + text[i:]

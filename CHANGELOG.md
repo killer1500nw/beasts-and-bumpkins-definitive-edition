@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released yet (0.1.0-beta.3)
+
+- Fixed: zoomed out, people and animals in the lower part of the map stood still or were not drawn until the zoom was changed
+
 ## 0.1.0-beta.2 (early beta)
 
 - Multiplayer made anew, with a menu of its own. **Battle**: up to four villages far apart on a large field, each alone, in two teams, or all against the computer. The host chooses who has each village, the land, the goal, the computers' strength, gold, buildings, illness and whether unseen land is dark
