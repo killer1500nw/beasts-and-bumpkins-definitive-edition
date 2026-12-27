@@ -26,7 +26,8 @@
   ],
   "prepare": {
     "program": [
-      "bumpkins.exe"
+      "bumpkins.exe",
+      "bumpkins"
     ],
     "args": [
       "--prepare",
@@ -41,7 +42,8 @@
   },
   "start": {
     "program": [
-      "bumpkins.exe"
+      "bumpkins.exe",
+      "bumpkins"
     ],
     "args": [
       "--data",
@@ -447,6 +449,12 @@
       "version": "10",
       "graphics": {
         "d3d11": "10_0"
+      }
+    },
+    "linux": {
+      "glibc": "2.35",
+      "minimum": {
+        "os": "A 64-bit PC Linux that can run 32-bit programs, or a Steam Deck"
       }
     },
     "minimum": {

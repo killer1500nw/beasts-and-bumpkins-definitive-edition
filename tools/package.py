@@ -19,7 +19,7 @@ if linux:
     top = 'BeastsAndBumpkins'
     out = f'release/BeastsAndBumpkins-DefinitiveEdition-v{version}-Linux-SteamDeck.tar.gz'
     with tarfile.open(out, 'w:gz', compresslevel=9) as t:
-        for f, name in [(exe, 'bumpkins')] + [(x, x) for x in texts]:
+        for f, name in [(exe, 'bumpkins')] + [(x, x) for x in ('recomplauncher.json',) + texts]:
             b = open(f, 'rb').read()
             if name != 'bumpkins': b = b.replace(b'\r\n', b'\n')
             i = tarfile.TarInfo(top + '/' + name); i.size = len(b); i.mode = 0o755 if name == 'bumpkins' else 0o644; i.mtime = int(os.path.getmtime(f))

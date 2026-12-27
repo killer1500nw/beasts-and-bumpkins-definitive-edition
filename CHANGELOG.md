@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- RecompLauncher can set up and start the Linux version too: its setup file is in the Linux download and names the Linux program
+- The game itself is the same as 1.0.0, and the two can play together
+
 ## 1.0.0
 
 The first full version. More restored cut content, for Quick Play and multiplayer battles:

@@ -103,8 +103,8 @@ You need Windows 10 or 11, or [Linux](#linux-and-steam-deck), and your own disc 
 Windows may warn about an unknown program, because the program is not signed.
 
 **With [RecompLauncher](https://recomplauncher.com):** this project includes the
-launcher's setup file, so the launcher can check your disc image, set the game up
-and show its settings. It is not listed there yet.
+launcher's setup file for Windows and Linux, so the launcher can check your disc
+image, set the game up and show its settings. It is not listed there yet.
 
 The program knows one version of the game (`BEASTS.EXE` with MD5
 `2d2852fcb22e6f65a0cf3415abaf4411`) and says so if yours is another one. If it

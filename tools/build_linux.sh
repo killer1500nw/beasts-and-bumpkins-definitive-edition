@@ -15,6 +15,7 @@ PC=third_party/pcrecomp/runtime
 mkdir -p "$O" "$(dirname "$OUT")"
 python3 tools/build_id.py "$O/build_id.h"
 VERSION=$(sed -n 's/^project(bumpkins VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)$(sed -n 's/^set(BB_VERSION "${PROJECT_VERSION}\(.*\)").*/\1/p' CMakeLists.txt)
+[ "$(cat "$O/version" 2>/dev/null)" = "$VERSION" ] || { rm -f "$O/rt_host.o"; echo "$VERSION" > "$O/version"; }     # the file that says it
 export C="gcc -m32 -std=gnu11 -msse2 -mfpmath=sse -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-pie -fno-stack-protector -g1 \
  -Wall -Werror=implicit-function-declaration -Wno-unknown-pragmas -Wno-return-type -Wno-stringop-truncation -Wno-missing-braces -Wno-parentheses \
  -Wno-pointer-sign -Wno-misleading-indentation -Wno-format-truncation \
