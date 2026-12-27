@@ -34,7 +34,7 @@ PATCHES = [
     (0x0040C022, 'ecx = 0x00559128u;', 'bb_bar_money(); ecx = 0x00559128u;'),
     (0x004058DD, 'RECOMP_CALL', 'bb_bar_at(esp); RECOMP_CALL'),   # clicks on it
     (0x0042ABF2, 'sub_0041A0B0', 'bb_bar_hint'),   # its hints
-    (0x0040C4AD, '0x276u', '0x276u + bb_extra'),                                     # "CHEAT"
+    (0x0040C49B, 'MEM32(0x4842A0)', '0'),                                            # no "CHEAT" in the corner, over the ale
     (0x0042ABD6, '0x29u', '(0x29u - bb_up)'),
     # what begins under the bar: the map, its middle, the season and its hint
     (0x0040BDF1, '0x29u', 'bb_map_top'), (0x0040BE14, '0x29u', 'bb_map_top'),
@@ -107,22 +107,26 @@ PATCHES = [
     (0x004013AF, 'sub_004013D0', 'bb_net_order'), (0x00422679, 'sub_004013D0', 'bb_net_script'),
     (0x00405C02, 'sub_0042E4E0', 'bb_net_build'), (0x00405726, 'sub_00420CC0', 'bb_left_up'), (0x00464D5A, 'sub_0046BE20', 'bb_net_sound_rand'),
     (0x0040CDEB, 'sub_004202C0', 'bb_net_events'),
+    *[(a, 'sub_00427560', 'bb_choose') for a in (0x420E89, 0x42799E, 0x427FB0, 0x434C67, 0x434D07, 0x434DB0)],     # no more than there is room for
+    (0x00403EFE, 'sub_00427880', 'bb_group_set'), (0x00403F16, 'sub_00427930', 'bb_group_add'), (0x00403F45, 'sub_0041AD70', 'bb_group_stay'),
+    (0x00403F4C, 'sub_00427930', 'bb_group_pick'),                   # Ctrl, Shift or nothing with a number (ui.c)
     (0x00453A52, 'sub_00415740', 'bb_net_voice'), (0x0045319E, 'sub_0041E310', 'bb_net_line'),
     (0x004531A9, 'sub_00415860', 'bb_net_noise'), (0x00455139, 'sub_0041E310', 'bb_net_line'),
     (0x0042A4F9, 'sub_00455AE0', 'bb_net_hover'), (0x0042A5A1, 'sub_00441600', 'bb_net_hover1'),
     (0x00453B08, 'MEM32(eax + 0x82)', 'bb_answer(MEM32(eax + 0x82))'),
     (0x00453A5A, 'MEM8(edi + 0x82)', 'bb_talk(esi, MEM8(edi + 0x82))'),
     (0x0040CEA2, 'MEM32(0x4844A8)', 'bb_my_block()'), (0x0041A9EF, 'MEM32(0x4844A8)', 'bb_my_block()'),
-    (0x00447A83, 'MEM8(0x4843F0)', 'bb_fog()'),
+    (0x00447A83, 'MEM8(0x4843F0)', 'bb_fog(ecx)'),
     *[(a, 'MEM8(0x4843F0)', 'bb_me()') for a in (0x4423A0, 0x45509D, 0x4551B3, 0x4534EF, 0x445DBA, 0x4409CF, 0x44225C, 0x433CA9, 0x41CEF8,
         0x41D162, 0x41D1D3, 0x41D21B, 0x41D2F3, 0x41D337, 0x41D37B, 0x41D49D, 0x41D4E1, 0x41D647)],
+    (0x0041B0B4, 'sub_00427BF0', 'bb_computer'), (0x0042801F, 'sub_004282B0', 'bb_target'),      # the computer's villages in a battle (battle.c)
     # "of the same village" where it means friend or foe
     *[(a + 12, '(uint32_t)(LO8(', '(uint32_t)bb_team(LO8(') for a in (0x445CBE, 0x445DA0, 0x446E14, 0x4473D0, 0x4474C8, 0x448FC8, 0x449092, 0x44911A, 0x44955D,
         0x449599, 0x44D508, 0x44D6C3, 0x44DB8A, 0x455381, 0x446F5D, 0x447077, 0x4471A8, 0x4472E8)],
 ]
 
 
-NET = 'uint32_t bb_talk(uint32_t, uint32_t); uint32_t bb_answer(uint32_t); void bb_net_hover(void); void bb_net_hover1(void); void bb_again(void); void bb_after(void); void bb_build_list(void); void bb_net_mission(void); void bb_net_click(void); void bb_net_step(void); void bb_net_objects(void); void bb_net_ready(void); void bb_net_exec(void); void bb_net_send(void); void bb_net_object(void); void bb_net_order(void); void bb_net_script(void); void bb_net_build(void); void bb_net_sound_rand(void); void bb_net_events(void); void bb_net_voice(void); void bb_net_line(void); void bb_net_noise(void); uint32_t bb_me(void); uint32_t bb_my_block(void); uint32_t bb_fog(void); uint32_t bb_team(uint32_t); uint32_t bb_lines_up(void);\n'
+NET = 'void bb_choose(void); void bb_group_set(void); void bb_group_add(void); void bb_group_stay(void); void bb_group_pick(void); uint32_t bb_talk(uint32_t, uint32_t); uint32_t bb_answer(uint32_t); void bb_net_hover(void); void bb_net_hover1(void); void bb_again(void); void bb_after(void); void bb_build_list(void); void bb_net_mission(void); void bb_net_click(void); void bb_net_step(void); void bb_net_objects(void); void bb_net_ready(void); void bb_net_exec(void); void bb_net_send(void); void bb_net_object(void); void bb_net_order(void); void bb_net_script(void); void bb_net_build(void); void bb_net_sound_rand(void); void bb_net_events(void); void bb_net_voice(void); void bb_net_line(void); void bb_net_noise(void); uint32_t bb_me(void); uint32_t bb_my_block(void); uint32_t bb_fog(uint32_t); void bb_computer(void); void bb_target(void); uint32_t bb_team(uint32_t); uint32_t bb_lines_up(void);\n'
 
 
 def patch():
@@ -150,7 +154,7 @@ def patch():
                 'uint32_t bb_panel_side(void); void bb_face_begin(void); void bb_face_end(uint32_t); void bb_face_click(void);\n'
                 'void bb_bar_food(void); void bb_bar_hint(void); void bb_jobs_draw(void); void bb_wheel_hint(void); uint32_t bb_wheel_down(void); void bb_left_up(void); void bb_right_down(void); void bb_right_up(void); void bb_menu_page(void); void bb_menu_pick(void);\n'
                 'extern uint32_t bb_map_w, bb_map_h, bb_map_top, bb_held[6]; uint32_t bb_big(uint32_t); uint32_t bb_small(uint32_t); uint32_t bb_scroll(uint32_t); void bb_map_pass(void); void bb_box_begin(uint32_t);\n') + text[i:]
-        if re.search(r'bb_(net_|me|my|fog|team|lines)', text) and NET not in text:
+        if re.search(r'bb_(choose|computer|target|net_|group_|me|my|fog|team|lines)', text) and NET not in text:
             i = text.index('\n', text.rfind('#include')) + 1
             text = text[:i] + NET + text[i:]
         if text != open(f, encoding='utf-8', newline='').read():

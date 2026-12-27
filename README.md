@@ -2,7 +2,7 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-**A fan-made recompilation of Beasts & Bumpkins (1997) for modern Windows.**
+**A fan-made recompilation of Beasts & Bumpkins (1997) for modern Windows, and for Linux and the Steam Deck.**
 
 > [!WARNING]
 > **Early beta.** Expect bugs, crashes and unfinished corners. Saves and save
@@ -16,31 +16,43 @@
 
 Beasts & Bumpkins is a 1997 real-time strategy game made by Worldweaver and
 published by Electronic Arts, about raising a medieval village: feeding it,
-marrying it off, taxing it and defending it. It had an unique UK sense of humour in the style of Bullfrog PC games such as Theme Hospital. It was released only in Europe and
-Australia, in the same month and year as Age of Empires. It was not a commercial
-success and is largely forgotten today. It was criticised and compared
+marrying it off, taxing it and defending it. It had a unique UK sense of humour
+in the style of Bullfrog PC games such as Theme Hospital. It was released only in
+Europe and Australia, in the same month and year as Age of Empires. It was not a
+commercial success and is largely forgotten today. It was criticised and compared
 unfavourably with Age of Empires, above all for its multiplayer, which was
 promised and then cut, and for its awkward interface.
 
 This project sets out to fix that. The game's own code is translated to C
-("static recompilation") and built as a normal Windows program, with quality of
+("static recompilation") and built as a normal Windows or Linux program, with quality of
 life improvements, bug fixes, modern controls, and multiplayer put back in.
 No emulator, no CD in the drive, no installer.
 
-The Game:
-Stripped of your lands and exiled by the King, you must rebuild your empire from scratch with just a handful of smelly peasants at your command. It'll take careful management of your limited resources to increase the population of your servants. And you're going to need every penny - and peasant - you can muster if you're to defeat the monstrous minions of the Dark Lord Sabellian that terrorise the countryside. Expand your population, increase your lands, wipe out all the opposition and look forward to being crowned King Mildew I.
+### The original 1997 EA game description
 
-Key Features
-	30 missions to challenge both your combat strategy and resource management skills.
-Manage your own Medieval village economy. Construct buildings, increase the population and make certain that every field yields a bumper crop
-Command your troops to attack the enemy or defend your own settlement. Make certain they're ever watchful to ensure that your sorry peasants are safe and secure.
-Protect your villagers, especially the womenfolk, from wandering beasts and nocturnal zombie attacks.
-Use the arsenal of spells at the finger-tips of your wizards and priests to give you the edge in battle.
+> Stripped of your lands and exiled by the King, you must rebuild your empire from
+> scratch with just a handful of smelly peasants at your command. It'll take careful
+> management of your limited resources to increase the population of your servants.
+> And you're going to need every penny - and peasant - you can muster if you're to
+> defeat the monstrous minions of the Dark Lord Sabellian that terrorise the
+> countryside. Expand your population, increase your lands, wipe out all the
+> opposition and look forward to being crowned King Mildew I.
+>
+> **Key features**
+>
+> - 30 missions to challenge both your combat strategy and resource management skills.
+> - Manage your own Medieval village economy. Construct buildings, increase the population and make certain that every field yields a bumper crop.
+> - Command your troops to attack the enemy or defend your own settlement. Make certain they're ever watchful to ensure that your sorry peasants are safe and secure.
+> - Protect your villagers, especially the womenfolk, from wandering beasts and nocturnal zombie attacks.
+> - Use the arsenal of spells at the finger-tips of your wizards and priests to give you the edge in battle.
 
 ## What is new
 
-- **Multiplayer**: two to four players, on one network or over the internet, as rivals, as allies or running one village together
-- **Quick Play**: a single-player skirmish on an open map against the computer, with every building available
+- **Multiplayer**: two to four players, on one network or over the internet: battles from opposite corners of a large field, alone, in teams or together against the computer, and the missions as a co-op story
+- **Quick Play**: a single-player battle against one to three computer villages, with its own [options](#quick-play) for the fight, the goal and the land
+- **Lands with names**: every map is made anew, and its name brings the same one back
+- **Native Linux version**, made with the Steam Deck in mind: no Proton, and all of it works by controller
+- **Unit groups**: Ctrl + 1 makes a group, 1 chooses it, 1 twice goes there
 - **Widescreen**: 16:9, 16:10, 21:9 or the original 4:3, with mouse wheel zoom
 - **Modern controls**: left click chooses, right click gives orders; WASD, keyboard shortcuts, Xbox controller. The 1997 mouse is still there as an option
 - **A better interface**: the build panel is always visible, the bars are smaller, and your food and drink stocks are on screen
@@ -52,7 +64,10 @@ Use the arsenal of spells at the finger-tips of your wizards and priests to give
 
 **[Download the early beta](https://github.com/killer1500nw/beasts-and-bumpkins-definitive-edition/releases)**
 
-You need Windows 10 or 11 and your own disc as an image. All of these work:
+This page describes the newest source. What the [changelog](CHANGELOG.md) lists
+under "Not released yet" is not in the download so far.
+
+You need Windows 10 or 11, or [Linux](#linux-and-steam-deck), and your own disc as an image. All of these work:
 
 | Your copy | Music |
 |---|---|
@@ -77,6 +92,23 @@ The program knows one version of the game (`BEASTS.EXE` with MD5
 `2d2852fcb22e6f65a0cf3415abaf4411`) and says so if yours is another one. If it
 is, please open an issue with your disc's region and that file's MD5, never the file.
 
+## Linux and Steam Deck
+
+The Linux version is a native program and needs nothing installed. It has **only
+been started on a real Steam Deck so far**; the rest was tested on a PC with a Deck's screen size and
+a virtual Steam controller. Please report how it goes.
+
+1. On the Deck, go to Desktop Mode. Unpack the `.tar.gz` into a folder of its own in your home folder.
+2. Put your disc image (`.cue` and `.bin`) on the Deck. Or copy the `game` and
+   `music` folders from a Windows copy that is set up already into the same folder.
+3. In Steam: **Games > Add a Non-Steam Game**, Browse, and choose `bumpkins`. Do
+   not force a Proton version for it.
+4. For its controller layout choose the template **Gamepad with Mouse Trackpad**.
+5. Start it, also from Game Mode, and choose your `.cue` file if it asks.
+
+If it does not start, make it executable: `chmod +x bumpkins`.
+Save states move between the Windows and Linux versions, and both can play together.
+
 ## Controls
 
 | Key | Does |
@@ -89,6 +121,9 @@ is, please open an issue with your disc's region and that file's MD5, never the 
 | G | speed up: the next game speed: 50, 100, 150, 200, 300, 400%, then back to 100% |
 | + / - | game speed faster / slower |
 | Home, V | go to your village |
+| Ctrl + 0 to 9 | make a group of the chosen villagers (or click **+** under the top bar) |
+| 0 to 9 | choose that group; twice quickly goes there |
+| Shift + 0 to 9 | add the chosen villagers to that group |
 | F5 / F8 | save / load state 1 |
 | F9, F11, F12 | vivid color (chat in multiplayer), fullscreen, scaling |
 | F10 | settings: save states, missions, widescreen, speed, volume, language, mouse, cheats |
@@ -97,20 +132,64 @@ is, please open an issue with your disc's region and that file's MD5, never the 
 order, right stick or d-pad scroll, X hold Ctrl (destroy), Y pause, Start menu,
 Back settings, bumpers game speed (slower and faster).
 
+**On Linux and the Steam Deck** the sticks, A, B, X, Y, Start and Back are the same. The
+triggers are left and right click, and the d-pad zooms (up, down), goes to your
+village (left) and changes the speed (right). Pressing the left stick opens the on-screen keyboard.
+
+## Quick Play
+
+A battle for one player, straight from the main menu. Pick a line to change it; the choices are remembered.
+
+| Option | |
+|---|---|
+| Fight | one, two or three enemies; two or three who are allies; two with an ally on your side |
+| To win, computers | as in a [multiplayer battle](#multiplayer) |
+| The land | see [below](#the-land) |
+| More options | gold, people to begin with, buildings, illness, and whether unseen land is dark |
+
+### The land
+
+Quick Play and multiplayer battles share this page. A small picture shows the land
+to come: you are yellow, friends are blue, enemies are red.
+
+| Option | |
+|---|---|
+| Called | the land's name, which is its seed. Pick it for another one |
+| Type its name | the same name with the same land options and the same fight always makes the same map, so you can play it again or tell a friend. Leave it empty for a new one each time |
+| Land | open plain, woods, rivers, rocks or lakes; sets the next three to what is usual there |
+| Woods, water, rocks | from none to a lot |
+| Corners | all alike, which is fair, or all different |
+| Villages | far apart or close together |
+
 ## Multiplayer
 
-1. One player picks **Multiplayer > Host a game** in the main menu.
+1. One player picks **Multiplayer > Battle** or **Co-Op Story** in the main menu.
 2. The others pick **Multiplayer > Join a game** and type the host's address. The
    host's F10 menu shows and copies it: one address for your own network, one for the internet.
 
-| Way to play | |
-|---|---|
-| Run one village together | everybody orders the same villagers and spends the same gold |
-| Rivals | a village each; the last one with villagers wins |
-| Allies | a village each on the same side; the mission's own goals decide |
+**Battle.** Up to four villages, each in its own corner of a large field that is
+made anew every time and is the same for all corners. The menu shows who has
+which village. The host clicks a village to leave it open for a friend, give it to the
+computer or leave it out, and starts when everybody is there.
 
-Whoever joins gets the host's game as it stands, so you can join in the middle
-and come back after a lost connection.
+| Option | |
+|---|---|
+| Fight | each alone; two teams (click a village to change its team); all players against the computers |
+| To win | be the last village standing; have the most people and gold after half an hour; have sixty people first; earn ten thousand gold first. Whoever loses all their people is out in each of them |
+| The land | a page of its own, see [the land](#the-land) |
+| People | to begin with: a few, more or many |
+| Computers | easy, normal or hard: how soon they attack (after about 14, 10 or 6 minutes at normal speed) and how many soldiers and settlers they are sent. A village with fewer than four people left gets no more help |
+| Gold | to begin with: a little (2000), enough (5000), plenty (10000) or riches (20000) |
+| Buildings | all at once, step by step as in the missions, or only the simple ones |
+| Illness | none, a little, a lot |
+| Unseen land | dark until somebody of your team has been there, or shown |
+
+If somebody's connection is lost, the computer looks after their village until they are back.
+Somebody new can join late and take over a computer's village. After a battle
+everybody is back in the menu, ready for the next.
+
+**Co-Op Story.** The missions, with a village each on the same side; the mission's
+own goals decide. The host begins or loads any mission, and friends can join in the middle.
 
 **Over the internet:** tick "Let friends join over the internet" and the game asks
 your router to open TCP port 47621 until you stop hosting. If that fails, open the
@@ -126,6 +205,7 @@ slowest connection, and pauses for everybody while someone has the F10 menu open
   far it has been tested by a program that plays, with copies on one PC
 - Winning the campaign from start to end: every mission starts and runs, but not each was played through
 - Other releases of the disc than the one above
+- The Linux version has been started on a real Steam Deck, but not played there for long; its multiplayer over the internet has not been tried
 - Linux with Proton or Wine, and Windows on ARM
 
 Please report what you find under Issues. Attach `bumpkins.log`, and say
@@ -156,7 +236,10 @@ python run_lift.py
 is derived from the game: **never commit or share it.** The result is
 `build\bumpkins.exe`; `python tools/package.py` makes the release zip.
 
-`src/runtime` is the hand-written part: windows, picture, sound, files, controls,
+**For Linux:** `run_lift.py` as above, then `tools/build_linux.sh`. Its first lines say what
+it needs (gcc with `-m32` and a static 32-bit SDL2). `python3 tools/package.py linux` makes the `.tar.gz`.
+
+`src/linux` is what Linux has in place of Windows. `src/runtime` is the hand-written part: windows, picture, sound, files, controls,
 multiplayer, Quick Play. The test scripts in `tools` run the game without a window.
 
 ## Made with AI

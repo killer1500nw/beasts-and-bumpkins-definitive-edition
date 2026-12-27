@@ -394,6 +394,66 @@ void bb_face_end(uint32_t args) {
     if (args) for (int i = 0; i < 4; i++) MEM32(args + 4 * i) += i & 1 ? 0u - (uint32_t)face_up() : bb_extra;
 }
 
+/* The groups' tabs, in a row under the bar: the number, and how many they are. A
+ * click chooses it, a second one goes there; with Ctrl it becomes whoever is
+ * chosen, with Shift they join it. "+" makes a new one. For a controller too. */
+enum { TAB_X = 208, TAB_W = 32, TAB_H = 20, TAB_GAP = 3 };
+static int tabs_now(int8_t* tab) {        /* which, left to right; the new one as 16 + its number */
+    int n = 0, add;
+    if (!g_opt.groups || !bb_up || !map_view()) return 0;
+    for (int g = 1; g <= GROUPS; g++) if (ui_group_size(g % GROUPS)) tab[n++] = (int8_t)(g % GROUPS);
+    if ((add = ui_group_new()) >= 0) tab[n++] = (int8_t)(16 + add);
+    return n;
+}
+static int tab_at(int x, int y) {
+    int8_t tab[GROUPS + 1];
+    int n = tabs_now(tab), i = (x - TAB_X) / (TAB_W + TAB_GAP);
+    return x >= TAB_X && i < n && y >= LOW_H + 3 && y < LOW_H + 3 + TAB_H ? tab[i] : -1;
+}
+static void small_text(uint8_t* p, int pitch, const char* t, int big, uint8_t c) {
+    static const uint8_t font[11][7] = { { 14,17,19,21,25,17,14 }, { 4,12,4,4,4,4,14 }, { 14,17,1,2,4,8,31 }, { 31,2,4,2,1,17,14 }, { 2,6,10,18,31,2,2 },
+        { 31,16,30,1,1,17,14 }, { 6,8,16,30,17,17,14 }, { 31,1,2,4,8,8,8 }, { 14,17,17,14,17,17,14 }, { 14,17,17,15,1,2,12 }, { 0,4,4,31,4,4,0 } };
+    for (; *t; t++, p += 6 * big) for (int y = 0; y < 7 * big; y++) for (int x = 0; x < 5 * big; x++)
+        if (font[*t == '+' ? 10 : *t - '0'][y / big] >> (4 - x / big) & 1) p[y * pitch + x] = c;
+}
+static void again(uint32_t* was, uint32_t* left, const uint32_t* now) {      /* where it was, that much of the map is to be drawn again */
+    for (int k = 0; k < 2; k++) {
+        if (*left) {
+            uint32_t a[5] = { was[0], was[1], was[2], was[3], 1 };
+            --*left;
+            guest(sub_00418900, 0x5D19E0, 5, a);
+        }
+        if (!now) return;
+        if (k || !memcmp(now, was, 16)) { *left = 3; if (!k) continue; return; }
+        memcpy(was, now, 16); *left = 3;
+    }
+}
+static void tabs_draw(void) {
+    static uint32_t was[4], left;
+    int8_t tab[GROUPS + 1];
+    int n = tabs_now(tab);
+    if (n && draw_begin()) {
+        Surface* s = g_draw.s;
+        colors_now();
+        uint8_t dark = nearest(28, 34, 32), stone = nearest(120, 116, 130), gold = nearest(226, 178, 80), white = nearest(240, 236, 220);
+        for (int i = 0; i < n; i++) {
+            int x = TAB_X + i * (TAB_W + TAB_GAP), g = tab[i] & 15, add = tab[i] >= 16, on = !add && ui_group_chosen(g);
+            char t[8];
+            if (x + TAB_W > (int)g_draw.w) break;
+            uint8_t* p = s->bits + (LOW_H + 3) * s->pitch + x;
+            for (int y = 0; y < TAB_H; y++) for (int q = 0; q < TAB_W; q++)
+                p[y * s->pitch + q] = y < 1 + on || q < 1 + on || y >= TAB_H - 1 - on || q >= TAB_W - 1 - on ? on ? gold : stone : dark;
+            sprintf(t, "%d", g);
+            small_text(p + 3 * s->pitch + 4, s->pitch, add ? "+" : t, 2, add ? white : gold);
+            if (!add) sprintf(t, "%d", ui_group_size(g));
+            small_text(p + 10 * s->pitch + 17, s->pitch, t, 1, white);
+        }
+        draw_end();
+    }
+    uint32_t now[4] = { TAB_X, LOW_H + 3, (uint32_t)(TAB_X + n * (TAB_W + TAB_GAP)), LOW_H + 3 + TAB_H + 1 };
+    again(was, &left, n ? now : NULL);
+}
+
 /* What a villager can be told to do: the game has the buttons in the top bar,
  * here they are beside the face. The full pages keep the game's. */
 static uint32_t jobs_of(int* n) {        /* whoever is chosen, if ours and with something to do */
@@ -422,27 +482,27 @@ static void picture(uint32_t pic, int x, int y, int frame) {
 void bb_jobs_draw(void) {
     static uint32_t was[4], left;         /* where they were: that much of the map is to be drawn again */
     int n;
+    tabs_draw();
     uint32_t o = jobs_of(&n);
     for (int i = 0; i < n; i++) {
         uint8_t job = MEM8(0x5E5EE8 + 292 * MEM8(o + 0xF4) + i);
         picture(MEM32(MEM8(o + 0xFC) == job ? 0x63F030 : 0x63F0A0), job_x(i), job_y(), MEM8(0x5F6F58 + 33 * job));
     }
-    for (int k = 0; k < 2; k++) {
-        if (left) {
-            uint32_t a[5] = { was[0], was[1], was[2], was[3], 1 };
-            left--;
-            guest(sub_00418900, 0x5D19E0, 5, a);
-        }
-        if (!n) break;
-        uint32_t now[4] = { (uint32_t)job_x(n - 1), (uint32_t)job_y(), (uint32_t)job_x(0) + JOB + 2, (uint32_t)job_y() + 36 };
-        if (k || !memcmp(now, was, sizeof was)) { left = 3; if (!k) continue; break; }
-        memcpy(was, now, sizeof was); left = 3;
-    }
+    uint32_t now[4] = { (uint32_t)job_x(n - 1), (uint32_t)job_y(), (uint32_t)job_x(0) + JOB + 2, (uint32_t)job_y() + 36 };
+    again(was, &left, n ? now : NULL);
     g_esp += 4;
 }
 /* A click on the face, or on a button beside it. */
 void bb_face_click(void) {
-    int i = job_at((int)ARG(0), (int)ARG(1));
+    int i = job_at((int)ARG(0), (int)ARG(1)), tab = tab_at((int)ARG(0), (int)ARG(1));
+    if (tab >= 0) {
+        uint32_t snd = MEM32(0x4842D8);
+        guest(sub_00415860, 0, 1, &snd);
+        ui_group(tab & 15, tab >= 16 ? GROUP_NEW : MEM32(0x484738) ? GROUP_SET : MEM32(0x48473C) ? GROUP_ADD : GROUP_PICK);
+        MEM8(0x5C5B64) = 0;
+        RET(1, 2);
+        return;
+    }
     if (i >= 0) {
         uint32_t a = (uint32_t)i, snd = MEM32(0x4842D8);
         guest(sub_00419CD0, 0, 1, &a);
@@ -456,7 +516,12 @@ void bb_face_click(void) {
 }
 /* The hints: of the spells' wheel and of these buttons. */
 void bb_wheel_hint(void) {
-    int i = job_at((int)ARG(0), (int)ARG(1)), n;
+    int i = job_at((int)ARG(0), (int)ARG(1)), n, tab = tab_at((int)ARG(0), (int)ARG(1));
+    if (tab >= 0) {
+        *(char*)PTR(ARG(2)) = 0;          /* its number says it */
+        RET(1, 3);
+        return;
+    }
     if (i >= 0) {
         uint32_t o = jobs_of(&n);
         strcpy((char*)PTR(ARG(2)), (const char*)PTR(0x5F6F38 + 33 * MEM8(0x5E5EE8 + 292 * MEM8(o + 0xF4) + i)));
@@ -470,7 +535,7 @@ void bb_wheel_hint(void) {
 int dd_over(int x, int y) {
     int n, w = (int)MEM32(G_WIDTH), up = face_up();
     jobs_of(&n);
-    if (y < LOW_H || y >= (int)bb_panel_y((uint32_t)x) || job_at(x, y) >= 0) return 1;
+    if (y < LOW_H || y >= (int)bb_panel_y((uint32_t)x) || job_at(x, y) >= 0 || tab_at(x, y) >= 0) return 1;
     if (MEM32(FACE + 0x20) && x >= (int)(MEM32(FACE) + bb_extra) && y >= (int)MEM32(FACE + 4) - up) return 1;
     if (MEM32(0x5EAC80) && x < 0xB4 && y < 0x93) return 1;
     if (MEM8(0x6B0858 + 0x20) && x >= w - 143 && y >= 30 + wheel_down() && y < 190 + wheel_down()) return 1;
@@ -737,6 +802,17 @@ static int g_compose_n;
 void pace_compose(void) { if (g_compose_n) fprintf(stderr, "[pace] zoom: %.2f ms a frame\n", g_compose_ms / g_compose_n); }
 LPARAM dd_unscale(LPARAM l) { return g_shown == 1 ? l : MAKELPARAM((int)((short)LOWORD(l) / g_shown), (int)((short)HIWORD(l) / g_shown)); }
 
+/* The title's menu with the picture of the land in its corner, in full color. */
+static const uint32_t* with_picture(const Surface* s, int w, const uint32_t* lut) {
+    enum { W = 640, H = 480, PW = 192, PH = 96, X = W - PW - 6, Y = 14 };
+    static uint32_t out[W * H];
+    const uint32_t* pic = w == W && s->h == H && s->bpp == 8 ? ui_picture() : NULL;
+    if (!pic) return NULL;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) out[y * W + x] = lut[s->bits[y * s->pitch + x]];
+    for (int y = 0; y < PH; y++) for (int x = 0; x < PW; x++) if (pic[y * PW + x]) out[(Y + y) * W + X + x] = pic[y * PW + x] & 0xFFFFFF;
+    return out;
+}
+
 void dd_present(void) {
     uint32_t lut[256];
     Surface* s = g_primary;
@@ -753,6 +829,8 @@ void dd_present(void) {
     lut_of(s, lut);
     present_frame f = { s->bits, dd_view_w(), s->h, s->bpp, s->pitch, lut, 0, 0 };
     double t = pace_ms();
+    const uint32_t* title = with_picture(s, f.w, lut);
+    if (title) { f.px = title; f.bpp = 32; f.pitch = f.w * 4; f.pal = NULL; }
     g_shown = 1;
     if (g_big[0].on) {
         static uint32_t out[BIG_W * BIG_H];
@@ -785,6 +863,7 @@ static void shot(const char* path) {
         compose(s->bits, s->pitch, vw, vh, g_big[0].px, g_big[0].w, g_big[0].h, lut, zoomed, 0);
         vw = g_big[0].w; vh = g_big[0].h;
     }
+    const uint32_t* title = zoomed ? NULL : with_picture(s, vw, lut);
     BITMAPFILEHEADER fh = { 0x4D42 };
     BITMAPINFOHEADER ih = { sizeof ih, vw, -vh, 1, 32, BI_RGB };
     fh.bfOffBits = sizeof fh + sizeof ih;
@@ -794,6 +873,7 @@ static void shot(const char* path) {
     fwrite(&fh, sizeof fh, 1, f);
     fwrite(&ih, sizeof ih, 1, f);
     if (zoomed) { fwrite(zoomed, 4, (size_t)vw * vh, f); (free)(zoomed); }
+    else if (title) fwrite(title, 4, (size_t)vw * vh, f);
     else for (int y = 0; y < s->h; y++)
         for (int x = 0; x < vw; x++) {
             uint32_t c = s->bpp == 8 ? lut[s->bits[y * s->pitch + x]] : ((uint16_t*)(s->bits + y * s->pitch))[x];

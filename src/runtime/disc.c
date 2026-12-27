@@ -273,6 +273,7 @@ bad:
 
 /* ---- the first start: ask for it ---- */
 
+#ifdef _WIN32
 static HWND g_box, g_bar, g_text;
 static void box_say(int percent, const char* what) {
     MSG m;
@@ -280,14 +281,23 @@ static void box_say(int percent, const char* what) {
     SetWindowTextA(g_text, what);
     while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageA(&m); }
 }
+#else
+void lx_progress(const char* title, const char* what, int percent);
+void lx_window_close(void);
+static void box_say(int percent, const char* what) { static int now; if (percent >= 0) now = percent; lx_progress("Beasts & Bumpkins: Definitive Edition", what, now); }
+#endif
 int disc_ask(const char* root) {
     static const char title[] = "Beasts & Bumpkins: Definitive Edition";
+#ifdef _WIN32
     INITCOMMONCONTROLSEX cc = { sizeof cc, ICC_PROGRESS_CLASS };
+#endif
     char path[MAX_PATH] = "";
     if (MessageBoxA(NULL, "This program contains nothing of the original game. To set it up it needs your own Beasts & Bumpkins disc (1997).\n\n"
             "Choose your disc image next: the .cue file with its .bin beside it. Its files and music are copied beside this program (about 350 MB), once.\n\n"
             "With the real disc in a drive, choose BEASTS.EXE on it (no music that way).", title, MB_OKCANCEL | MB_ICONINFORMATION) != IDOK) return 0;
+#ifdef _WIN32
     InitCommonControlsEx(&cc);
+#endif
     for (;;) {
         OPENFILENAMEA o = { sizeof o };
         o.lpstrFilter = "Disc image, or BEASTS.EXE on the disc\0*.cue;*.bin;*.img;*.iso;BEASTS.EXE\0All files\0*.*\0";
@@ -296,6 +306,7 @@ int disc_ask(const char* root) {
         path[0] = 0;
         if (!GetOpenFileNameA(&o)) return 0;
         if (!_stricmp(ext_of(path), ".exe") && strrchr(path, '\\')) strrchr(path, '\\')[1] = 0;
+#ifdef _WIN32
         int x = (GetSystemMetrics(SM_CXSCREEN) - 460) / 2, y = (GetSystemMetrics(SM_CYSCREEN) - 120) / 2;
         g_box = CreateWindowExA(0, "#32770", title, WS_POPUP | WS_CAPTION | WS_VISIBLE, x, y, 460, 120, NULL, NULL, GetModuleHandleA(NULL), NULL);
         g_text = CreateWindowExA(0, "STATIC", "Looking at the disc", WS_CHILD | WS_VISIBLE, 16, 12, 420, 20, g_box, NULL, NULL, NULL);
@@ -303,6 +314,12 @@ int disc_ask(const char* root) {
         SendMessageA(g_text, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), 0);
         int ok = disc_import(path, root, box_say);
         DestroyWindow(g_box);
+#else
+        box_say(0, "Looking at the disc");
+        int ok = disc_import(path, root, box_say);
+        lx_progress(NULL, NULL, -1);
+        if (ok) lx_window_close();
+#endif
         if (ok) return 1;
         if (MessageBoxA(NULL, disc_error(), title, MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY) return 0;
     }

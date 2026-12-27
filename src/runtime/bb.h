@@ -74,6 +74,7 @@ typedef struct {
     int confine;                          /* keep the mouse in the window */
     int cheats, language, skip_intro;
     int mouse;                            /* left chooses, right does; 0: as in 1997 */
+    int groups;                           /* their tabs under the bar */
     int width;                            /* of the map; 640 is the original's (dd_view) */
 } bb_options;
 extern bb_options g_opt;
@@ -123,6 +124,16 @@ void ui_key(const MSG* m);
 void ui_tick(int x, int y);
 void ui_wheel(int delta);
 int  ui_asked(void);
+uint32_t ui_title_page(void);
+const uint32_t* ui_picture(void);         /* the land to come, beside the title's menu, or NULL */
+void ui_map_name(const char* s);          /* typed; empty: any */
+const char* ui_map(void);
+enum { GROUP_PICK, GROUP_SET, GROUP_ADD, GROUP_NEW, GROUPS = 10 };
+void ui_groups_clean(void);
+int  ui_group_size(int g);                /* groups of villagers: 0 to 9, as the keys */
+int  ui_group_chosen(int g);              /* it is what is chosen now */
+int  ui_group_new(void);                  /* several are chosen and are no group yet: the one to make, or -1 */
+void ui_group(int g, int what);
 void speed_step(int way, int round);      /* host.c */
 int  wasd_ok(void);
 void note(const char* s);
@@ -138,6 +149,14 @@ int  disc_ready(const char* root);
 int  disc_import(const char* from, const char* root, disc_progress say);
 const char* disc_error(void);
 int  disc_ask(const char* root);
+#ifndef _WIN32
+int present_pad_key_vk(const char* name);  /* Windows' is present_int.h's */
+void lx_keyboard(void);                   /* the one on the screen */
+int lx_width(void);                       /* of the map, for this screen */
+#define BB_WIDTH lx_width()
+#else
+#define BB_WIDTH 856
+#endif
 #define BB_NAME "Beasts & Bumpkins: Definitive Edition"
 void quick_forget(void);                  /* what begins now is a mission */
 void quick_start(void);

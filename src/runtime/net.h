@@ -5,7 +5,7 @@
 #define NET_PORT 47621
 #define NET_SEATS 4
 enum { NET_OFF, NET_HOST, NET_JOIN };
-enum { NET_SHARE, NET_RIVALS, NET_ALLIES };  /* one village together; a village each, against or beside each other */
+enum { NET_STORY, NET_BATTLE };           /* the missions, a village each on the same side; battles (battle.c) */
 extern int net_on;                        /* NET_OFF, NET_HOST, NET_JOIN */
 extern int net_live;                      /* the turns are shared just now */
 extern int net_speed;                     /* percent, or 0 for the player's own */
@@ -19,6 +19,16 @@ void net_chat(const char* text);
 void net_drop(int seat);
 int  net_players(char out[NET_SEATS][40]);   /* names by seat, "" for none; how many */
 const char* net_status(void);             /* for the title bar, or NULL */
+void net_line(const char* s);             /* the same from the game's own thread, on this PC only */
+/* Before a battle: who is there and how it will be, the host's to change. */
+int  net_lobby(void);                     /* 0, or 1 before a battle, or 2 a host's friends waiting for the story */
+int  net_changes(void);                   /* another number when something is to be drawn again */
+const char* net_seat(int s);              /* a name, or "" */
+int  net_mode(void);
+void net_set_changed(void);
+int  net_my_seat(void);
+void net_start(void);                     /* the battle, from the title */
+void net_again(void);
 void net_say(const char* fmt, ...);       /* a line in the game's own message list */
 
 void net_main_loop(void);                 /* each turn of the main loop, where states are made and put back */
@@ -26,10 +36,12 @@ void net_state_going(void);               /* before a state is saved ... */
 void net_state_back(int loaded);          /* ... and after one is saved (0) or loaded (1) */
 
 void net_ending(void);
+const uint8_t* flag_of(int p);
 
 /* netui.c */
-void netui_host(void* window);
+void netui_host(void* window, int mode);
 void netui_join(void* window);
+void netui_map(void* window);
 void netui_chat(void);
 void netui_answer(const char* s);          /* for the tests: OK in the window that is open, s its address if it has one */
 void netui_note(const char* s);

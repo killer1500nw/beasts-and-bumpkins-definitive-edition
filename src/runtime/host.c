@@ -8,13 +8,16 @@
  */
 #include "bb.h"
 #include "net.h"
+#include "battle.h"
 #include <mmsystem.h>
 #include <tlhelp32.h>
+#ifdef _WIN32
 #include <dwmapi.h>
 #define COBJMACROS
 #include <mmdeviceapi.h>
 #include <audiopolicy.h>
 #include <audioclient.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -149,8 +152,10 @@ static void shim_CreateWindowExA(void) {
         g_wnd = h;
         g_game_proc = (WNDPROC)SetWindowLongPtrA(h, GWLP_WNDPROC, (LONG_PTR)wndproc);
         if (g_headless) {
+#ifdef _WIN32
             BOOL on = TRUE;
             DwmSetWindowAttribute(h, DWMWA_CLOAK, &on, sizeof on);
+#endif
             ShowWindow(h, SW_SHOWNOACTIVATE);
         } else {                          /* the presenter's from the start: a black picture */
             static const uint32_t black[4];
@@ -197,6 +202,7 @@ static void opt_save(void) {
     present_ini_set_int("game", "cheats", g_opt.cheats);
     present_ini_set_int("game", "map_width", g_opt.width);
     present_ini_set_int("game", "right_click_acts", g_opt.mouse);
+    present_ini_set_int("game", "group_tabs", g_opt.groups);
     present_ini_set_int("game", "language", g_opt.language);
     present_ini_set_int("game", "skip_intro", g_opt.skip_intro);
 }
@@ -208,8 +214,9 @@ static void opt_load(void) {
     g_opt.background = present_ini_int("game", "run_in_background", 0) != 0;
     g_opt.confine = present_ini_int("game", "confine_mouse", 1) != 0;
     g_opt.cheats = present_ini_int("game", "cheats", 0) != 0;
-    g_opt.width = clampi(present_ini_int("game", "map_width", 856), 640, 1120);
+    g_opt.width = clampi(present_ini_int("game", "map_width", BB_WIDTH), 640, 1120);
     g_opt.mouse = present_ini_int("game", "right_click_acts", 1) != 0;
+    g_opt.groups = present_ini_int("game", "group_tabs", 1) != 0;
     g_opt.language = clampi(present_ini_int("game", "language", 0), 0, 4);
     g_opt.skip_intro = present_ini_int("game", "skip_intro", 0) != 0;
 }
@@ -274,7 +281,7 @@ static void start_mission(int n) {
     MEM32(0x5E5CC8) = 1;
 }
 
-enum { M_MISSION = 300, M_SAVE = 100, M_LOAD = 120, M_SPEED = 140, M_MUSIC = 160, M_SFX = 180, M_LANG = 200, M_WIDTH = 210, M_BACK = 220, M_CONFINE, M_CHEATS, M_INTRO, M_MOUSE, M_QUIT, M_NHOST = 230, M_NJOIN, M_NCHAT, M_NLEAVE, M_NADDR, M_NOUT, M_NDROP = 240 };
+enum { M_MISSION = 300, M_SAVE = 100, M_LOAD = 120, M_SPEED = 140, M_MUSIC = 160, M_SFX = 180, M_LANG = 200, M_WIDTH = 210, M_BACK = 220, M_CONFINE, M_CHEATS, M_INTRO, M_MOUSE, M_GROUPS, M_QUIT, M_NHOST = 230, M_NJOIN, M_NCHAT, M_NLEAVE, M_NADDR, M_NOUT, M_NDROP = 240 };
 static const int k_vol[] = { 0, 20, 40, 60, 80, 100 };
 static const int k_width[] = { 640, 768, 856, 1120 };
 static const char* k_shape[] = { "4:3, as in 1997", "16:10", "16:9", "21:9" };
@@ -289,7 +296,7 @@ static void title_menu(void* mv) {
     s = sub(m, "Load state");
     for (int i = 1; i <= SLOTS; i++) { int have = slot_label(i, t, sizeof t, i == 1 ? "\tF8" : "") && net_on != NET_JOIN; AppendMenuA(s, MF_STRING | (have ? 0 : MF_GRAYED), M_LOAD + i, t); }
     s = sub(m, "Play together");
-    if (!net_on) { int q = quick_on() && MEM32(G_MODE) == 2; AppendMenuA(s, q ? MF_GRAYED : MF_STRING, M_NHOST, q ? "Host a game (not in Quick Play)" : "Host a game..."); AppendMenuA(s, MF_STRING, M_NJOIN, "Join a game..."); }
+    if (!net_on) { int q = (quick_on() || battle_on()) && MEM32(G_MODE) == 2; AppendMenuA(s, q ? MF_GRAYED : MF_STRING, M_NHOST, "Host a Co-Op Story..."); AppendMenuA(s, MF_STRING, M_NJOIN, "Join a game..."); }
     else {
         char who[NET_SEATS][40], a[64];
         const char* st = net_status();
@@ -326,6 +333,7 @@ static void title_menu(void* mv) {
     AppendMenuA(m, MF_STRING | (g_opt.background ? MF_CHECKED : 0), M_BACK, "Keep running in the background");
     AppendMenuA(m, MF_STRING | (g_opt.confine ? MF_CHECKED : 0), M_CONFINE, "Keep the mouse in the window");
     AppendMenuA(m, MF_STRING | (g_opt.mouse ? MF_CHECKED : 0), M_MOUSE, "Left click chooses, right click gives orders");
+    AppendMenuA(m, MF_STRING | (g_opt.groups ? MF_CHECKED : 0), M_GROUPS, "Show unit groups (Ctrl+1 makes group 1)");
     AppendMenuA(m, MF_STRING | (g_opt.skip_intro ? MF_CHECKED : 0), M_INTRO, "Skip the intro videos");
     AppendMenuA(m, MF_STRING | (net_on ? MF_GRAYED : 0) | (g_opt.cheats ? MF_CHECKED : 0), M_CHEATS, "Cheats (F11, then G gold, C copy, Ctrl+F6 no fog)");
     AppendMenuA(m, MF_SEPARATOR, 0, NULL);
@@ -351,7 +359,7 @@ static volatile LONG g_net_want;
 static void do_net(void) { if (InterlockedExchange(&g_net_want, 0)) net_leave(); }
 static void title_command(int id) {
     char a[64];
-    if (id == M_NHOST) netui_host(g_wnd);
+    if (id == M_NHOST) netui_host(g_wnd, NET_STORY);
     else if (id == M_NJOIN) netui_join(g_wnd);
     else if (id == M_NCHAT) netui_chat();
     else if (id == M_NLEAVE) g_net_want = 1;
@@ -369,6 +377,7 @@ static void title_command(int id) {
     else if (id == M_BACK) g_opt.background ^= 1;
     else if (id == M_CONFINE) g_opt.confine ^= 1;
     else if (id == M_MOUSE) g_opt.mouse ^= 1;
+    else if (id == M_GROUPS) g_opt.groups ^= 1;
     else if (id == M_INTRO) g_opt.skip_intro ^= 1;
     else if (id == M_CHEATS) { g_opt.cheats ^= 1; cheats_set(); }
     else if (id == M_QUIT) PostMessageA(g_wnd, WM_CLOSE, 0, 0);
@@ -382,6 +391,10 @@ static const char* title_note(void) {
     sprintf(s, "%d%% speed", g_opt.speed);
     return s;
 }
+#ifndef _WIN32
+void lx_audio_mute(int on);
+static void title_mute(int on) { lx_audio_mute(on); }
+#else
 /* Mute is Windows' own for this program: the game's speech and videos go to
  * DirectSound themselves, past the mixer in sound.c. */
 static const GUID k_enum = { 0xBCDE0395, 0xE52F, 0x467C, { 0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E } };
@@ -435,6 +448,7 @@ static void title_mute(int on) {
     if (e) IMMDeviceEnumerator_Release(e);
     if (SUCCEEDED(co)) CoUninitialize();
 }
+#endif
 present_hooks present_title = {
     .name = BB_NAME, .section = "present", .scale = PRESENT_SHARP,
     .menu = title_menu, .command = title_command, .note = title_note, .mute = title_mute,
@@ -458,7 +472,15 @@ static void post_button(int right, int down) {
 /* Left stick the pointer (the right trigger slows it), right stick and d-pad
  * scroll the map, A and B the mouse's buttons, X Ctrl (held, the game's way to
  * destroy a building), Y pause, Start escape,
- * Back the settings, the bumpers slower and faster. */
+ * Back the settings, the bumpers slower and faster. On Linux, with a Steam Deck
+ * in mind, the triggers are the mouse's buttons too (the thumb may be on the
+ * trackpad, which is the mouse), and in a mission the d-pad goes nearer, further,
+ * home and through the speeds, as do buttons on the back. */
+#ifdef _WIN32
+#define PAD_LINUX 0
+#else
+#define PAD_LINUX 1
+#endif
 static present_pad g_test_pad;            /* --pad: a controller for the tests */
 static int g_pad_script;
 static void pad_tick(void) {
@@ -466,7 +488,8 @@ static void pad_tick(void) {
     static double fx, fy, last;
     static const struct { unsigned bit; int vk; } keys[] = {
         { PRESENT_PAD_X, VK_CONTROL }, { PRESENT_PAD_Y, 'P' }, { PRESENT_PAD_START, VK_ESCAPE },
-        { 1u << 20, VK_UP }, { 1u << 21, VK_DOWN }, { 1u << 22, VK_LEFT }, { 1u << 23, VK_RIGHT } };
+        { 1u << 20, VK_UP }, { 1u << 21, VK_DOWN }, { 1u << 22, VK_LEFT }, { 1u << 23, VK_RIGHT },
+        { 1u << 24, VK_PRIOR }, { 1u << 25, VK_NEXT }, { 1u << 26, 'V' }, { 1u << 27, 'G' } };
     present_pad p;
     LARGE_INTEGER t, f;
     QueryPerformanceCounter(&t);
@@ -478,7 +501,7 @@ static void pad_tick(void) {
     if (g_pad_script) p = g_test_pad; else { double t0 = pace_ms(); present_pad_read(&p); pace_add(PACE_PAD, t0); }
     double m = sqrt(p.lx * p.lx + p.ly * p.ly);
     if (m > 0.18) {
-        double v = 700 * pow((m > 1 ? 1 : m), 1.8) / m * dt * (p.rt > 0.3 ? 0.35 : 1) * dd_view_w() / 640;
+        double v = 700 * pow((m > 1 ? 1 : m), 1.8) / m * dt * (p.rt > 0.3 && !PAD_LINUX ? 0.35 : 1) * dd_view_w() / 640;
         if ((int)fx != g_mx || (int)fy != g_my) { fx = g_mx + 0.5; fy = g_my + 0.5; }
         fx += p.lx * v; fy += p.ly * v;
         fx = fx < 0 ? 0 : fx > dd_view_w() - 1 ? dd_view_w() - 1 : fx;
@@ -486,6 +509,16 @@ static void pad_tick(void) {
         if ((int)fx != g_mx || (int)fy != g_my) { g_mx = (int)fx; g_my = (int)fy; put_pointer(g_mx, g_my); }
     }
     unsigned b = p.buttons;
+#ifndef _WIN32
+    if (p.rt > 0.35) b |= PRESENT_PAD_A;
+    if (p.lt > 0.35) b |= PRESENT_PAD_B;
+    if (wasd_ok()) {
+        b |= (b & 15) << 24;                                  /* the d-pad */
+        b &= ~15u;
+    }
+    b |= (b >> 16 & 1) << 26 | (b >> 17 & 1) << 24 | (b >> 18 & 1) << 27 | (b >> 19 & 1) << 25;   /* the back: upper two home and speed, lower two nearer and further */
+    if (b & ~was & PRESENT_PAD_LSTICK) lx_keyboard();
+#endif
     if (p.ry < -0.4 || b & PRESENT_PAD_UP) b |= 1u << 20;
     if (p.ry > 0.4 || b & PRESENT_PAD_DOWN) b |= 1u << 21;
     if (p.rx < -0.4 || b & PRESENT_PAD_LEFT) b |= 1u << 22;
@@ -586,7 +619,7 @@ static void shim_PeekMessageA(void) {
     BOOL r;
     dd_late();
     mach_leave();
-    switch (ui_asked()) { case 1: netui_host(g_wnd); break; case 2: netui_join(g_wnd); break; case 3: g_net_want = 1; }
+    switch (ui_asked()) { case 1: netui_host(g_wnd, NET_BATTLE); break; case 4: netui_host(g_wnd, NET_STORY); break; case 2: netui_join(g_wnd); break; case 3: g_net_want = 1; break; case 5: netui_map(g_wnd); }
     if (!g_headless || g_pad_script) pad_tick();
     if (!g_headless) confine_tick();
     for (;;) {
@@ -617,7 +650,7 @@ static void shim_PeekMessageA(void) {
         saw_message(m);
         break;
     }
-    if (!r) Sleep(1);
+    if (!r && g_opt.speed <= 800) Sleep(1);      /* faster is for the tests */
     mach_enter();
     RET(r, 5);
 }
@@ -833,7 +866,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--saves") && v) saves = argv[++i];
         else if (!strcmp(a, "--states") && v) states = argv[++i];
         else if (!strcmp(a, "--wav") && v) wav = argv[++i];
-        else if (!strcmp(a, "--speed") && v) g_opt.speed = clampi(atoi(argv[++i]), 25, 800);
+        else if (!strcmp(a, "--speed") && v) g_opt.speed = clampi(atoi(argv[++i]), 25, 6400);
         else if (!strcmp(a, "--width") && v) g_opt.width = clampi(atoi(argv[++i]), 640, 1120);
         else if (!strcmp(a, "--pace")) g_pace = g_opt.background = 1;
         else if (!strcmp(a, "--check-paths")) g_check_paths = 1;
@@ -846,6 +879,9 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--net-name") && v) net_name = argv[++i];
         else if (!strcmp(a, "--net-pass") && v) net_pass = argv[++i];
         else if (!strcmp(a, "--net-mode") && v) net_mode = atoi(argv[++i]);
+        else if (!strcmp(a, "--battle") && v) g_battle_test = argv[++i];
+        else if (!strcmp(a, "--lands") && v) g_battle_lands = atoi(argv[++i]);
+        else if (!strcmp(a, "--battle-map") && v) g_battle_map = argv[++i];
         else if (!strcmp(a, "--wizard")) g_test_wizard = 1;
         else if (!strcmp(a, "--quick") && v) g_quick_seed = atoi(argv[++i]);
         else if (!strcmp(a, "--tiles") && v) g_test_tiles = clampi(atoi(argv[++i]), 0, 64);

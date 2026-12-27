@@ -23,6 +23,8 @@
 #include <ws2tcpip.h>
 #include "bb.h"
 #include "net.h"
+#include "battle.h"
+#include "build_id.h"                     /* made by tools/build_id.py */
 #include <bcrypt.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -30,7 +32,7 @@
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "bcrypt.lib")
 
-void sub_0040CD60(void); void sub_004347E0(void); void sub_004012F0(void); void sub_004012B0(void); void sub_004012E0(void);
+void bb_build_list(void); void sub_0040CD60(void); void sub_004347E0(void); void sub_004012F0(void); void sub_004012B0(void); void sub_004012E0(void);
 void sub_00449C50(void); void sub_004013D0(void); void sub_00420CC0(void), sub_0042E4E0(void); void sub_0046BE20(void); void sub_00415740(void); void sub_0041E310(void); void sub_00415860(void); void sub_004202C0(void); void sub_00428CE0(void); void sub_00455AE0(void); void sub_00441600(void);
 
 #define NETOBJ    0x513458u
@@ -79,9 +81,9 @@ static struct { uint32_t turn, sum; } g_sums[NET_SEATS][SUMS];
 static uint32_t g_sum_turn, g_sum;
 static int g_step_known, g_new_world;     /* see bb_net_step */
 static uint32_t g_over_at;
-static int g_over;                        /* rivals: it is decided, and each copy shows its own ending */
+static int g_over;                        /* it is decided, and each copy shows its own ending */
+static int g_free;                        /* ... and the others have gone: nobody waits any more */
 static int g_drifted, g_want_state, g_resyncs;
-int g_net_fall;                           /* --net-fall TURN: village 1 falls then, for the tests */
 static double g_waited; static int g_waits;
 int g_net_log;                            /* --net-log: every sum, for the tests */
 
@@ -128,6 +130,7 @@ static void bits_set(const uint8_t* s, uint32_t p) {
     for (int i = 0; i < s[0] && i < 32; i++) if (id[i] < NOBJ) objects()[id[i] * OBJSIZE + 0x12D] |= (uint8_t)(1u << p);
 }
 static uint8_t person_mask(void) { uint8_t m = 0; for (int p = 0; p < 5; p++) if (g_person[p]) m |= 1 << p; return m; }
+static int seat_on(int s) { return g_person[g_village[s]]; }
 static void set_local(uint32_t p) { MEM8(LOCAL) = (uint8_t)p; MEM32(UIBLOCK) = BLOCK(p); }
 
 static uint32_t g_out_before;
@@ -152,7 +155,7 @@ static void world_in(void) {
     uint8_t* cur = sel_of(net_me);
     if (memcmp(cur, g_shown, SELBYTES)) { memcpy(g_mine, cur, SELBYTES); g_changed = 1; g_sel_sent = 0; }
     bits_clear(person_mask());
-    for (int s = 0; s < g_nseats; s++) { memcpy(sel_of(g_village[s]), g_sel[s], SELBYTES); bits_set(g_sel[s], g_village[s]); }
+    for (int s = 0; s < g_nseats; s++) if (seat_on(s)) { memcpy(sel_of(g_village[s]), g_sel[s], SELBYTES); bits_set(g_sel[s], g_village[s]); }
     outline_lift();
     g_ui_seed = MEM32(SEED);
     MEM32(SEED) = g_world_seed;
@@ -167,6 +170,7 @@ static void world_out(void) {
     MEM32(OUTCOUNT) = g_out_before;       /* what the world itself posts (its own sync check) every copy would post */
     for (int s = 0; s < g_nseats; s++) {  /* with a village each, the world may have changed the block's */
         int alone = 1;
+        if (!seat_on(s)) continue;
         for (int t = 0; t < g_nseats; t++) if (t != s && g_village[t] == g_village[s]) alone = 0;
         if (alone) memcpy(g_sel[s], sel_of(g_village[s]), SELBYTES);
         else sel_clean(g_sel[s]);
@@ -181,7 +185,7 @@ static void world_out(void) {
 
 /* ------------------------------------------------- the wire (shared part) */
 
-enum { W_NONCE = 1, W_HELLO, W_NO, W_WAIT, W_STATE, W_DATA, W_END, W_ORDER, W_GONE, W_CHAT, W_PING, W_PONG, W_DELAY, W_SPEED, W_BYE, W_RESYNC };
+enum { W_NONCE = 1, W_HELLO, W_NO, W_WAIT, W_STATE, W_DATA, W_END, W_ORDER, W_GONE, W_CHAT, W_PING, W_PONG, W_DELAY, W_SPEED, W_BYE, W_RESYNC, W_LOBBY };
 #define MAXCONN 8
 #define CHUNK 65536
 typedef struct {
@@ -203,7 +207,12 @@ static uint32_t g_build;                  /* both must run the same program */
 static char g_status[120];
 static int g_retry;                       /* the connection was lost: trying again */
 static uint8_t* g_state; static size_t g_state_n, g_state_size;   /* a state coming in */
-static struct { uint32_t epoch, sum; int ready, nseats, mode, me; uint8_t village[NET_SEATS]; char name[NET_SEATS][24]; int speed; } g_in;
+static struct { uint32_t epoch, sum; int ready, nseats, mode, me, people; uint8_t village[NET_SEATS]; char name[NET_SEATS][24]; int speed; } g_in;
+/* Before a battle. The host's is the one that counts; the others are told. */
+typedef struct { uint8_t mode, running, me, pad; BattleSet set; char name[NET_SEATS][24]; } Lobby;
+static Lobby g_lobby;
+static volatile LONG g_changes, g_running, g_told;     /* running: the host is in a mission or a battle; told: this copy has heard of a lobby */
+static int g_people = 1;                  /* the seats with somebody in them, as bits */
 static char g_lines[16][120]; static int g_nlines;   /* to show in the game */
 
 static void line_add(const char* s) { if (g_nlines < 16) { strncpy(g_lines[g_nlines], s, 119); g_lines[g_nlines++][119] = 0; } }
@@ -247,6 +256,16 @@ static void conn_send2(Conn* c, int type, const void* a, uint32_t na, const void
 static void conn_send(Conn* c, int type, const void* a, uint32_t n) { conn_send2(c, type, a, n, NULL, 0); conn_push(c); }
 static void to_all(int type, const void* a, uint32_t n, const Conn* but) {
     for (int i = 0; i < MAXCONN; i++) if (g_c[i].used && g_c[i].in && &g_c[i] != but) conn_send(&g_c[i], type, a, n);
+}
+
+static void lobby_send(void) {            /* the host's, with the lock */
+    if (net_on != NET_HOST) return;
+    g_lobby.mode = (uint8_t)g_mode; g_lobby.running = (uint8_t)g_running;
+    battle_teams(&g_lobby.set);
+    memcpy(g_lobby.name, g_seat_name, sizeof g_lobby.name);
+    strcpy(g_lobby.name[0], g_name);
+    for (int i = 0; i < MAXCONN; i++) if (g_c[i].used && g_c[i].in) { g_lobby.me = (uint8_t)(g_c[i].seat > 0 ? g_c[i].seat : 0); conn_send(&g_c[i], W_LOBBY, &g_lobby, sizeof g_lobby); }
+    InterlockedIncrement(&g_changes);
 }
 
 /* An order as it travels: epoch, turn, seat, the message, the selection if it
@@ -313,7 +332,7 @@ static int g_hold;                        /* the world stands still: the connect
 static int g_missing = -1; static DWORD g_missing_since;
 
 static void send_turns(void) {
-    while (!g_hold && g_sent <= g_turn + g_delay) {
+    while (!g_hold && !g_free && g_sent <= g_turn + g_delay) {
         WireOrder w;
         memset(&w, 0, sizeof w);
         w.epoch = g_epoch; w.turn = g_sent; w.seat = (uint8_t)g_me;
@@ -357,11 +376,11 @@ void bb_net_ready(void) {
         g_missing = -1;
     }
     else if (g_missing != m) { g_missing = m; g_missing_since = GetTickCount(); }
+    else if (g_over && !g_hold && GetTickCount() - g_missing_since > 700) g_free = 1;      /* the ending needs nobody else */
+    if (g_free) m = -1;
     LeaveCriticalSection(&g_lk);
     RET(m < 0, 0);
 }
-static void winners(void);
-static void show_result(void);
 FILE* g_net_dump;                         /* --net-dump FILE: the world at every sum, for tools/netdiff.py */
 static void dump_world(void) {
     uint32_t h[4] = { g_epoch, g_turn, g_world_seed, 0 };
@@ -391,16 +410,16 @@ void bb_net_exec(void) {
         Order* o = &g_ring[s][g_turn % RING];
         memset(m, 0, 256);
         MEM32(INCOUNT + s * 4) = 1;
-        if (g_turn >= g_gone[s]) continue;
+        if (g_turn >= g_gone[s] || o->turn != g_turn + 1) continue;
         memcpy(m, o->cmd, 16);
         if (o->has_sel) { memcpy(g_sel[s], o->sel, SELBYTES); sel_clean(g_sel[s]); }
         if (g_net_log && m[0]) fprintf(stderr, "[order] %u %u seat %d: %u %u %u %u, %u chosen\n", g_epoch, g_turn, s, m[0], m[5], m[6], m[7], g_sel[s][0]);
     }
     if (g_changed && g_sel_sent && g_turn >= g_sel_turn) g_changed = 0;
+    MEM32(NPLAYERS) = g_nseats;           /* run by a person; in a battle the computer looks after the village of one who left */
+    for (int s = 0; s < g_nseats; s++) if (seat_on(s)) MEM32(BLOCK(g_village[s]) + 0x44) = g_mode == NET_STORY || g_turn < g_gone[s];
     g_turn++;
     LeaveCriticalSection(&g_lk);
-    MEM32(NPLAYERS) = g_nseats;
-    for (int s = 0; s < g_nseats; s++) MEM32(BLOCK(g_village[s]) + 0x44) = 1;    /* run by a person */
     world_in();
     sub_004012F0();
     world_out();
@@ -413,7 +432,7 @@ void bb_net_order(void) {
     set_local(g_village[s]);
     memcpy(sel_of(g_village[s]), g_sel[s], SELBYTES);
     if (MEM8(m) == ORDER_CLICK) { click_do((const uint8_t*)PTR(m)); RET(0, 1); }
-    else sub_004013D0();
+    else { battle_friendly(m, g_village[s], bb_team); sub_004013D0(); }
     memcpy(g_sel[s], sel_of(g_village[s]), SELBYTES);
     set_local(g_village[0]);
 }
@@ -430,10 +449,10 @@ void bb_net_step(void) {
     uint32_t count = MEM32(STEPS);
     world_in(); sub_0040CD60();
     if (net_live && MEM32(STEPS) != count) g_new_world = 1;      /* some maps bring their own count, a higher one */
-    if (net_live && !g_new_world) winners();
+    if (!net_live || !g_new_world) battle_step();
     world_out();
     g_step_left = MEM32(STEPS); g_step_known = 1;
-    if (net_live && !g_in_world) show_result();
+    if (!g_in_world) battle_show();
     quick_step();
 }
 void bb_net_objects(void) { world_in(); sub_004347E0(); world_out(); }
@@ -477,9 +496,9 @@ static void click_do(const uint8_t* m) {
     guest(sub_00420CC0, 0, 0, NULL);
     MEM32(0x48448C) = was; MEM32(0x484738) = flag; MEM8(0x5F746C) = cursor;
 }
-/* A mission's script says it is won or lost: with a village each, that is ours to say. */
+/* A mission's script says it is won or lost; of a battle that is ours to say. */
 void bb_net_script(void) {
-    if (net_live && g_mode == NET_RIVALS && MEM16(ARG(0)) == 20) { RET(0, 1); return; }
+    if (battle_on() && MEM16(ARG(0)) == 20) { RET(0, 1); return; }
     sub_004013D0();
 }
 /* The game starts a building at once instead of posting the order for it. */
@@ -506,16 +525,16 @@ void bb_net_sound_rand(void) {
 }
 /* Every minute or so something may go wrong near the local player's flag: a person's village in turn. */
 void bb_net_events(void) {
-    if (!net_live || g_mode == NET_SHARE) { sub_004202C0(); return; }
-    set_local(g_village[(MEM32(0x4842C4) >> 11) % g_nseats]);
+    if (!net_live) { sub_004202C0(); return; }
+    int s = (int)((MEM32(0x4842C4) >> 11) % (uint32_t)g_nseats);
+    set_local(g_village[seat_on(s) ? s : 0]);
     sub_004202C0();
     set_local(g_village[0]);
 }
 
 /* ---------------------------------------------- one state for everybody */
 
-const uint8_t* flag_of(int p);
-static void sums_clear(void) { memset(g_sums, 0, sizeof g_sums); g_sum_turn = 0; g_drifted = g_over = 0; }
+static void sums_clear(void) { memset(g_sums, 0, sizeof g_sums); g_sum_turn = 0; g_drifted = g_over = g_free = 0; }
 /* The same on every copy, from the same bytes. */
 static void begin(uint32_t epoch) {
     g_epoch = epoch; g_turn = g_sent = 0; g_missing = -1;
@@ -524,7 +543,7 @@ static void begin(uint32_t epoch) {
     for (int s = 0; s < NET_SEATS; s++) g_gone[s] = ~0u;
     sums_clear();
     memset(g_person, 0, sizeof g_person);
-    for (int s = 0; s < g_nseats; s++) g_person[g_village[s]] = 1;
+    for (int s = 0; s < g_nseats; s++) if (g_people >> s & 1) g_person[g_village[s]] = 1;
     net_me = g_village[g_me];
     bits_clear(0xFF);
     for (int p = 0; p < 5; p++) memset(sel_of(p), 0, SELBYTES);
@@ -553,6 +572,7 @@ static void alone(void) {
     if (net_live) { net_live = 0; MEM32(SEED) = g_world_seed; }
     net_speed = 0;
     MEM32(NPLAYERS) = 1;
+    if (battle_on()) for (uint32_t p = 0; p < 4; p++) MEM32(BLOCK(p) + 0x44) = p == MEM8(HOME);      /* the computer has the others */
     uint32_t me = MEM32(NETOBJ + 0xC);
     if (me < 5 && !MEM32(INCOUNT + me * 4)) { memset(PTR(INBOX + me * 0x10000u), 0, 256); MEM32(INCOUNT + me * 4) = 1; }
 }
@@ -568,6 +588,7 @@ void net_state_back(int loaded) {
 }
 /* A mission has begun (0x0040B3E8, its first send): nothing before it counts. */
 void bb_net_mission(void) {
+    ui_groups_clean();
     if (net_on) {
         int was = net_live;
         EnterCriticalSection(&g_lk);
@@ -612,11 +633,11 @@ const uint8_t* flag_of(int p) {
     for (int i = 0; i < NOBJ; i++, o += OBJSIZE) if (*(const uint32_t*)o && o[0xD4] == 98 && o[0xF7] == p && !(o[0x9D] & 0x10)) return o;      /* not one about to go */
     return NULL;
 }
-static uint32_t villagers(uint32_t p) { if (g_net_fall && p == 1 && net_live && g_turn >= (uint32_t)g_net_fall) return 0; return MEM16(BLOCK(p) + 0x7E + 103 * 2); }
+static uint32_t villagers(uint32_t p) { return MEM16(BLOCK(p) + 0x7E + 103 * 2); }
 /* A flag, a fire, a pit and six villagers, as the first mission begins with (the
  * game itself puts a hut and four people beside a new flag): on
  * free ground the host's people can walk to, as far from every village as may
- * be (60 squares do, 32 between allies) and out of the creatures' way. */
+ * be (32 squares do) and out of the creatures' way. */
 void village_at(int p, int bx, int by, int people, const char* sign) {
     static const signed char at[6][2] = { { -2, 2 }, { -5, 2 }, { -4, 1 }, { -1, 4 }, { -4, 4 }, { -5, 4 } };
     uint32_t a[5] = { (uint32_t)p, 98, (uint32_t)bx, (uint32_t)by, 0 };
@@ -636,7 +657,7 @@ static int found(int p, const char* whose) {
     static uint16_t q[MAPSIZE * MAPSIZE];
     const uint8_t *cell = (const uint8_t*)PTR(0x559B60u), *ground = (const uint8_t*)PTR(0x6A9092u), *o = objects();
     uint8_t may = 4;                      /* dry land */
-    int n = 0, best = -1, bx = 0, by = 0, enough = g_mode == NET_ALLIES ? 32 : 60, to_home = 0;
+    int n = 0, best = -1, bx = 0, by = 0, enough = 32, to_home = 0;
     memset(way, 0, sizeof way); memset(full, 0, sizeof full);
     for (int i = 0; i < NOBJ; i++) {
         const uint8_t* t = o + i * OBJSIZE;
@@ -688,8 +709,8 @@ static int found(int p, const char* whose) {
 
 static void villages(void) {
     g_village[0] = 0; g_has[0] = 1;
+    if (battle_on()) { for (int s = 0; s < NET_SEATS; s++) g_village[s] = (uint8_t)s; return; }
     for (int s = 1; s < g_nseats; s++) {
-        if (g_mode == NET_SHARE) { g_village[s] = 0; continue; }
         for (int pass = 0; pass < 4 && !g_has[s]; pass++)
             for (int p = 1; p < 4 && !g_has[s]; p++) {
                 int taken = 0, kept = MEM32(BLOCK(p) + 0x44) == 1, lives = flag_of(p) && villagers(p) >= 3;
@@ -706,8 +727,7 @@ static void villages(void) {
 uint32_t bb_lines_up(void) { return MEM32(G_MODE) == 2 ? 58 : 0; }      /* the game's messages go above the small build panel */
 uint32_t bb_me(void) { return net_live ? net_me : MEM8(LOCAL); }
 uint32_t bb_my_block(void) { return net_live ? BLOCK(net_me) : MEM32(UIBLOCK); }
-uint32_t bb_fog(void) { return net_live && g_mode == NET_RIVALS ? net_me : MEM8(LOCAL); }
-uint32_t bb_team(uint32_t p) { return net_live && g_mode == NET_ALLIES && p < 5 && g_person[p] ? g_village[0] : p; }
+uint32_t bb_team(uint32_t p) { return battle_on() ? battle_team(p) : net_live && p < 5 && g_person[p] ? g_village[0] : p; }
 static int mine(void) { uint32_t p = MEM8(g_esi + 0xF7); return !net_live || p >= 5 || !g_person[p] || p == net_me; }
 void bb_net_voice(void) { if (mine()) sub_00415740(); else RET(0, 0); }     /* only one's own people talk */
 /* How long one is busy talking: as long as the sound, which is 0 where it was
@@ -724,7 +744,8 @@ void bb_net_line(void) { if (mine()) sub_0041E310(); else RET(0, 2); }
 void bb_net_noise(void) { if (mine()) sub_00415860(); else RET(0, 0); }
 
 
-typedef struct { uint32_t epoch, size, sum; uint8_t nseats, me, mode, speed4; uint8_t village[NET_SEATS]; char name[NET_SEATS][24]; } WireState;
+static void refuse(Conn* c, const char* why);
+typedef struct { uint32_t epoch, size, sum; uint8_t nseats, me, mode, speed4, people, pad[3]; uint8_t village[NET_SEATS]; char name[NET_SEATS][24]; } WireState;
 static void share_state(void) {
     int players = 0;
     uint32_t n = 0;
@@ -733,23 +754,32 @@ static void share_state(void) {
     g_want_state = 0;
     /* seats: whoever has one keeps it, whoever comes back gets theirs, the rest take what is free */
     for (int s = 1; s < NET_SEATS; s++) { int held = 0; for (int i = 0; i < MAXCONN; i++) if (g_c[i].used && g_c[i].in && g_c[i].seat == s) held = 1; g_gone[s] = held ? ~0u : 0; }
+    int battle = battle_on();
     for (int pass = 0; pass < 3; pass++)
         for (int i = 0; i < MAXCONN; i++) {
             Conn* c = &g_c[i];
             if (!c->used || !c->in || c->seat > 0) continue;
             for (int s = 1; s < NET_SEATS; s++)
-                if (g_gone[s] != ~0u && (pass == 2 || (pass == 0 ? !strcmp(g_seat_name[s], c->name) : !g_seat_name[s][0]))) {
+                if (g_gone[s] != ~0u && (!battle || battle_lives(s)) && (pass == 2 || (pass == 0 ? !strcmp(g_seat_name[s], c->name) : !g_seat_name[s][0]))) {
                     c->seat = s; g_gone[s] = ~0u; strcpy(g_seat_name[s], c->name);
                     break;
                 }
         }
-    for (int i = 0; i < MAXCONN; i++) if (g_c[i].used && g_c[i].in && g_c[i].seat > 0) players++;
+    int people = 1;
+    for (int i = 0; i < MAXCONN; i++) {
+        Conn* c = &g_c[i];
+        if (!c->used || !c->in) continue;
+        if (c->seat <= 0) { c->in = 0; refuse(c, "The battle has begun, and no village is free."); continue; }
+        players++; people |= 1 << c->seat;
+        if (battle) battle_set()->who[c->seat] = B_PERSON;
+    }
     LeaveCriticalSection(&g_lk);
     if (!players) { alone(); return; }
     int last = 0;
     uint32_t left[NET_SEATS] = { 0 };
-    for (int s = 1; s < NET_SEATS; s++) if (g_seat_name[s][0]) last = s;
-    g_nseats = last + 1; g_me = 0;
+    for (int s = 1; s < NET_SEATS; s++) if (battle ? people >> s & 1 : g_seat_name[s][0] != 0) last = s;
+    g_nseats = last + 1; g_me = 0; g_mode = battle ? NET_BATTLE : NET_STORY;
+    g_people = battle ? people : (1 << g_nseats) - 1;
     net_state_going();
     net_live = 0;
     set_local(0);
@@ -764,7 +794,7 @@ static void share_state(void) {
     WireState w;
     memset(&w, 0, sizeof w);
     w.epoch = g_epoch + 1; w.size = n; w.sum = fnv(2166136261u, p, n);
-    w.nseats = (uint8_t)g_nseats; w.mode = (uint8_t)g_mode; w.speed4 = (uint8_t)(g_opt.speed / 4);
+    w.nseats = (uint8_t)g_nseats; w.mode = (uint8_t)g_mode; w.people = (uint8_t)g_people; w.speed4 = (uint8_t)(g_opt.speed / 4);
     memcpy(w.village, g_village, sizeof w.village);
     strcpy(g_seat_name[0], g_name);
     memcpy(w.name, g_seat_name, sizeof w.name);
@@ -810,13 +840,14 @@ static void take_state(void) {
     if (!g_ui_seed) g_ui_seed = 12345;
     for (int i = 0; i < 6; i++) view[i] = MEM32(k_view[i]);
     net_live = 0;
+    battle_seen_keep();
     ok = ok && state_load(tmp_path());
     DeleteFileA(tmp_path());
     if (!ok) { net_say("The host's game could not be opened."); net_leave(); return; }
     EnterCriticalSection(&g_lk);
     if (g_epoch != epoch) { LeaveCriticalSection(&g_lk); return; }     /* another one is on its way already */
     g_hold = 0;
-    g_nseats = nseats; g_mode = mode; g_me = me; net_speed = speed;
+    g_nseats = nseats; g_mode = mode; g_me = me; net_speed = speed; g_people = g_in.people;
     memcpy(g_village, g_in.village, sizeof g_village);
     /* what came in after the state is already in the ring: keep it */
     static Order keep[NET_SEATS][RING];
@@ -827,14 +858,17 @@ static void take_state(void) {
     for (int s = 0; s < NET_SEATS; s++) { if (s != g_me) memcpy(g_ring[s], keep[s], sizeof keep[s]); g_gone[s] = gone[s]; }
     LeaveCriticalSection(&g_lk);
     if (was && seen == MEM8(0x5E5CC3) && village == net_me) for (int i = 0; i < 6; i++) MEM32(k_view[i]) = view[i];
-    else if (net_me) look_home((int)net_me);
+    else look_home((int)net_me);
+    if (battle_on() && !(was && seen == MEM8(0x5E5CC3) && village == net_me)) field_shown();
+    battle_seen_back();
+    if (battle_on()) { MEM32(BLOCK(net_me) + 0x44) = 1; guest(bb_build_list, BLOCK(net_me), 0, NULL); }      /* it was the computer's till now */
     seen = MEM8(0x5E5CC3); village = net_me;
     mission_seen();
     fprintf(stderr, "[net] in the game: seat %d of %d, village %u\n", g_me, g_nseats, net_me);
 }
 
 /* The game's own list of messages at the top of the map (sub_0041DE40). */
-static void show_line(const char* s) {
+void net_line(const char* s) {
     uint32_t o = 0x662C98u, i = MEM32(o + 0x824) & 7;
     char* to = (char*)PTR(o + i * 0x104);
     strncpy(to, s, 90); to[90] = 0;
@@ -869,6 +903,22 @@ void net_main_loop(void) {
     if (!net_on) return;
     if (g_stop == 2) { net_say("You are playing on alone."); net_leave(); return; }
     int mission = MEM32(G_MODE) == 2;
+    int going = MEM32(G_MODE) == 2 ? 1 : MEM32(G_MODE) == 1 ? 0 : g_running;
+    if (net_on == NET_HOST && going != g_running) {      /* the host has begun something, or is back at the title: so are all */
+        g_running = going;
+        if (!going && net_live) alone();
+        EnterCriticalSection(&g_lk);
+        if (!going) {
+            g_want_state = 0;
+            for (int s = 1; s < NET_SEATS; s++) { int held = 0; for (int i = 0; i < MAXCONN; i++) if (g_c[i].used && g_c[i].in && g_c[i].seat == s) held = 1; if (!held) g_seat_name[s][0] = 0; }
+        }
+        lobby_send();
+        LeaveCriticalSection(&g_lk);
+    }
+    if (net_on == NET_JOIN && net_live && g_told && !g_lobby.running) {
+        if (!going) { alone(); g_over = 0; }
+        else if (!g_over) { net_line("The host is back at the title"); net_ending(); field_leave(); }
+    }
     EnterCriticalSection(&g_lk);
     int join = net_on == NET_JOIN, in = join && g_in.ready, want = !join && mission && (g_want_state || g_drifted);
     int drifted = g_drifted, anyone = 0;
@@ -881,50 +931,21 @@ void net_main_loop(void) {
         else if (net_live && !g_hold) { g_hold = 1; strcpy(g_status, "Waiting for the host to begin the mission"); }
     }
     if (mission) mission_seen();
-    if (mission && g_nlines) { for (int i = 0; i < g_nlines; i++) show_line(g_lines[i]); g_nlines = 0; }
+    if (mission && g_nlines) { for (int i = 0; i < g_nlines; i++) net_line(g_lines[i]); g_nlines = 0; }
     if (!join && !anyone) g_want_state = g_drifted = 0;
     LeaveCriticalSection(&g_lk);
     if (!join && drifted && anyone) { g_resyncs++; net_say("Putting everybody back in step."); }
     if (want && anyone) share_state();
     else if (!join && !anyone && net_live) { alone(); net_say("You are playing on alone."); }
     if (in) take_state();
+    if (net_on == NET_JOIN && net_live && MEM32(G_MODE) == 1 && g_over) alone();
     if (net_on == NET_JOIN && net_live && MEM32(G_MODE) == 1) { net_say("You left the game."); net_leave(); return; }
+    if (net_live && MEM32(0x4843E4)) { MEM32(0x4843E4) = 0; net_line("There is no pause while others play"); }      /* the label only */
     if (net_live) { MEM32(G_CHEATS) = 0; MEM8(0x4843E8) = 0; MEM8(HOME) = (uint8_t)net_me; }
     if (net_live && g_missing >= 0 && GetTickCount() - g_missing_since > 1500 && GetTickCount() - told > 8000) {
         told = GetTickCount();
-        if (g_missing != g_me) show_line(net_status());
+        if (g_missing != g_me) net_line(net_status());
     }
-}
-
-/* ------------------------------------------------------------ who has won */
-
-/* Rivals: a village with nobody left has fallen, and the last player standing
- * has won. All copies see it at the same step, each shows its own player's part.
- * The mission's script stays silent then; allies play by it, the host's village
- * being the one it speaks of. */
-static uint32_t g_judged;                 /* the epoch these are of */
-static uint8_t g_fallen;
-static int g_result;                      /* to show: 1 won, 2 lost */
-static void winners(void) {
-    if (g_mode != NET_RIVALS) return;
-    if (g_judged != g_epoch) { g_judged = g_epoch; g_fallen = 0; g_result = 0; for (int p = 0; p < 4; p++) if (g_person[p] && !villagers(p)) g_fallen |= 1 << p; }
-    int up = 0, last = 0, before = g_fallen;
-    for (int p = 0; p < 4; p++) {
-        if (!g_person[p]) continue;
-        if (!(g_fallen & 1 << p) && !villagers(p)) {
-            g_fallen |= 1 << p;
-            for (int s = 0; s < g_nseats; s++) if (g_village[s] == p) net_say("%s's village has fallen", g_seat_name[s]);
-        }
-        if (!(g_fallen & 1 << p)) { up++; last = p; }
-    }
-    if (up == 1 && before != g_fallen) g_over = 1, g_over_at = g_turn, g_result = last == (int)net_me ? 1 : 2;
-}
-static void show_result(void) {
-    uint32_t a = g_result;
-    if (!g_result) return;
-    g_result = 0;
-    MEM8(BLOCK(net_me) + 0x450) = 0;
-    guest(sub_00428CE0, BLOCK(net_me), 1, &a);
 }
 
 /* ------------------------------------------------------ the network thread */
@@ -996,6 +1017,8 @@ static void player_left(Conn* c, const char* how) {     /* the host's: its order
     strcpy(name, c->name);
     conn_close(c);
     if (!was_in) return;
+    if (!g_running && s > 0) g_seat_name[s][0] = 0;
+    lobby_send();
     if (net_live && s > 0) {
         uint32_t t = g_turn;
         while (g_ring[s][t % RING].turn == t + 1) t++;
@@ -1038,8 +1061,24 @@ static void host_got(Conn* c, int type, const uint8_t* p, uint32_t n) {
         if (memcmp(key, h.key, 32)) { refuse(c, "The password is not right."); return; }
         if (players >= NET_SEATS) { refuse(c, "The game is full."); return; }
         strcpy(c->name, h.name[0] ? h.name : "Player");
-        c->in = 1; c->seat = -1; g_want_state = 1;
+        int seat = -1;
+        if (g_mode == NET_BATTLE && !g_running) {
+            for (int s = NET_SEATS - 1; s > 0; s--) if (g_lobby.set.who[s] == B_OPEN && !g_seat_name[s][0]) seat = s;
+            if (seat < 0) { refuse(c, "No village is open for you."); return; }
+            strcpy(g_seat_name[seat], c->name);
+        } else if (g_running && battle_on()) {
+            int free_ = 0;
+            for (int s = 1; s < NET_SEATS; s++) {
+                int held = 0;
+                for (int i = 0; i < MAXCONN; i++) if (g_c[i].used && g_c[i].in && g_c[i].seat == s) held = 1;
+                if (!held && battle_lives(s)) free_++;
+            }
+            for (int i = 0; i < MAXCONN; i++) if (g_c[i].used && g_c[i].in && g_c[i].seat < 0) free_--;
+            if (free_ <= 0) { refuse(c, "The battle has begun, and no village is free."); return; }
+        }
+        c->in = 1; c->seat = seat; g_want_state = 1;
         conn_send(c, W_WAIT, NULL, 0);
+        lobby_send();
         net_say("%s is joining", c->name);
         return;
     }
@@ -1086,12 +1125,12 @@ static void join_got(Conn* c, int type, const uint8_t* p, uint32_t n) {
         memcpy(&w, p, sizeof w);
         free(g_state);
         g_state = NULL; g_state_n = 0; g_state_size = 0; g_in.ready = 0;
-        if (w.size > (64u << 20) || !w.nseats || w.nseats > NET_SEATS || w.me >= w.nseats || w.mode > NET_ALLIES || !w.speed4) return;
+        if (w.size > (64u << 20) || !w.nseats || w.nseats > NET_SEATS || w.me >= w.nseats || w.mode > NET_BATTLE || !w.speed4) return;
         for (int s = 0; s < NET_SEATS; s++) if (w.village[s] > 3) return;
         g_state = (uint8_t*)malloc(w.size);
         if (!g_state) return;
         g_state_size = w.size;
-        g_in.epoch = w.epoch; g_in.sum = w.sum; g_in.nseats = w.nseats; g_in.mode = w.mode; g_in.me = w.me; g_in.speed = w.speed4 * 4;
+        g_in.epoch = w.epoch; g_in.sum = w.sum; g_in.nseats = w.nseats; g_in.mode = w.mode; g_in.me = w.me; g_in.people = w.people | 1; g_in.speed = w.speed4 * 4;
         memcpy(g_in.village, w.village, sizeof w.village);
         for (int s = 0; s < NET_SEATS; s++) { memcpy(g_seat_name[s], w.name[s], 24); clean_text(g_seat_name[s], 24); }
         /* from here on orders are for the new state; the game stops where it is until that is in */
@@ -1113,6 +1152,14 @@ static void join_got(Conn* c, int type, const uint8_t* p, uint32_t n) {
         uint32_t g[3];
         memcpy(g, p, 12);
         if (g[0] == g_epoch && g[1] < NET_SEATS) g_gone[g[1]] = g[2];
+    } else if (type == W_LOBBY && n == sizeof(Lobby)) {
+        Lobby l;
+        memcpy(&l, p, sizeof l);
+        if (l.mode > NET_BATTLE || l.me >= NET_SEATS || !battle_ok(&l.set)) return;
+        for (int s = 0; s < NET_SEATS; s++) clean_text(l.name[s], 24);
+        g_lobby = l;
+        InterlockedExchange(&g_told, 1);
+        InterlockedIncrement(&g_changes);
     } else if (type == W_CHAT && n && n < 119) {
         char s[120] = { 0 };
         memcpy(s, p, n);
@@ -1267,18 +1314,15 @@ static void init_once(void) {
     WSADATA d;
     InitializeCriticalSection(&g_lk);
     WSAStartup(MAKEWORD(2, 2), &d);
-    char me[MAX_PATH];
-    uint32_t n = 0;
-    GetModuleFileNameA(NULL, me, MAX_PATH);
-    uint8_t* p = read_all(me, &n);
-    if (p) { g_build = fnv(2166136261u, p, n); free(p); }
+    g_build = fnv(2166136261u, (const uint8_t*)BB_BUILD, sizeof BB_BUILD - 1);
 }
 static void start(int on, const char* name, const char* password) {
     memset(g_seat_name, 0, sizeof g_seat_name);
     strncpy(g_name, name && *name ? name : "Player", sizeof g_name - 1); clean_text(g_name, sizeof g_name);
     memset(g_password, 0, sizeof g_password); strncpy(g_password, password ? password : "", sizeof g_password - 1);
     g_stop = 0; g_retry = 0; g_want_state = 0; g_drifted = 0; g_hold = 0; g_in.ready = 0; g_delay = 4;
-    g_status[0] = 0;
+    g_status[0] = 0; g_running = 0; g_told = 0; g_people = 1;
+    InterlockedIncrement(&g_changes);
     net_on = on;
     g_thread = CreateThread(NULL, 0, net_thread, NULL, 0, NULL);
 }
@@ -1332,6 +1376,48 @@ void net_goodbye(void) {
     LeaveCriticalSection(&g_lk);
     router_close();
 }
+/* ------------------------------------------------------ before a battle */
+
+BattleSet* net_set(void) { return &g_lobby.set; }
+void net_set_changed(void) { if (net_on != NET_HOST) return; EnterCriticalSection(&g_lk); lobby_send(); LeaveCriticalSection(&g_lk); }
+int net_lobby(void) { return !net_on ? 0 : net_on == NET_HOST ? (g_mode == NET_BATTLE ? 1 : 2) : g_told ? (g_lobby.mode == NET_BATTLE ? 1 : 2) : 3; }
+int net_changes(void) { return (int)g_changes; }
+int net_mode(void) { return g_mode; }
+int net_my_seat(void) { return net_on == NET_HOST ? 0 : g_lobby.me; }
+const char* net_seat(int s) { return net_on == NET_HOST ? (s ? g_seat_name[s] : g_name) : g_lobby.name[s]; }
+static const char* as_it_is(BattleSet* s, char name[4][24]) {     /* the set with the people who are there now */
+    EnterCriticalSection(&g_lk);
+    *s = g_lobby.set;
+    battle_teams(s);
+    memset(name, 0, 96);
+    for (int p = 0; p < NET_SEATS; p++) {
+        int here = !p;
+        for (int i = 0; i < MAXCONN; i++) if (g_c[i].used && g_c[i].in && p && g_c[i].seat == p) here = 1;
+        if (here) { s->who[p] = B_PERSON; strcpy(name[p], net_seat(p)); } else if (s->who[p] == B_PERSON) s->who[p] = B_OPEN;
+    }
+    LeaveCriticalSection(&g_lk);
+    return battle_fault(s);
+}
+void net_start(void) {
+    BattleSet s;
+    char name[4][24];
+    const char* no = as_it_is(&s, name);
+    if (no) { netui_note(no); return; }
+    s.seed = g_quick_seed ? (uint32_t)abs(g_quick_seed) : GetTickCount();
+    if (g_quick_seed) s.map[0] = 0;
+    battle_start(&s, name);
+    ui_map_used();
+    EnterCriticalSection(&g_lk); g_want_state = 0; g_steps = 0; g_new_world = 0; memset(g_has, 0, sizeof g_has); LeaveCriticalSection(&g_lk);      /* once it has begun (bb_net_mission) */
+}
+void net_again(void) {
+    BattleSet s;
+    char name[4][24];
+    if (net_on != NET_HOST || as_it_is(&s, name)) { battle_again(); return; }
+    s.seed = GetTickCount();
+    strcpy(s.map, battle_set()->map);     /* the same land once more */
+    battle_begin(&s, name);
+}
+
 void net_chat(const char* text) {
     if (!net_on || !*text) return;
     char s[120];
