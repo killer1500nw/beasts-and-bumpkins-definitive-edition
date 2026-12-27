@@ -16,6 +16,8 @@ int  net_join(const char* address, const char* name, const char* password);
 void net_leave(void);
 void net_goodbye(void);                   /* the program ends: tells the others, closes the router's port */
 void net_chat(const char* text);
+int  net_asked(void);                     /* another player wrote a moment ago */
+void net_answer(int which);               /* 0 yes, 1 no, 2 in words */
 void net_drop(int seat);
 int  net_players(char out[NET_SEATS][40]);   /* names by seat, "" for none; how many */
 const char* net_status(void);             /* for the title bar, or NULL */
@@ -36,7 +38,7 @@ void net_state_going(void);               /* before a state is saved ... */
 void net_state_back(int loaded);          /* ... and after one is saved (0) or loaded (1) */
 
 /* Orders of ours beside the game's: +0 the kind, +4 whose, the rest from +5 on (build.c, and net.c for the click). */
-enum { ORDER_CLICK = 200, ORDER_BUILD, ORDER_CLEAR, ORDER_REMOVE, ORDER_RATE, ORDER_BOLT };
+enum { ORDER_CLICK = 200, ORDER_BUILD, ORDER_CLEAR, ORDER_REMOVE, ORDER_RATE, ORDER_TRAIN, ORDER_KILL, ORDER_SHELTER };
 void net_post(const uint8_t* order);      /* 16 bytes, to be sent */
 int  build_order_ok(const uint8_t* m);
 void build_order(const uint8_t* m);

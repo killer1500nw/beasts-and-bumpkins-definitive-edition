@@ -45,7 +45,7 @@ countries and not in others: check what applies to you.
 
 ## No warranty
 
-This is beta software, provided as it is and without any warranty. Keep copies of
+This software is provided as it is, without any warranty. Keep copies of
 saves that matter to you.
 
 ## Rights holders

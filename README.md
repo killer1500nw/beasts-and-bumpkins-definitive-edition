@@ -4,9 +4,9 @@
 
 **A fan-made recompilation of Beasts & Bumpkins (1997) for modern Windows, and for Linux and the Steam Deck.**
 
-> [!WARNING]
-> **Early beta.** Expect bugs, crashes and unfinished corners. Saves and save
-> states may stop working between versions. See [what is not tested yet](#what-is-not-tested-yet).
+> [!NOTE]
+> **Version 1.0.** There may still be bugs, and saves and save states may stop
+> working between versions. See [what is not tested yet](#what-is-not-tested-yet).
 
 > [!IMPORTANT]
 > **No game files are included.** You need your own copy of the original
@@ -49,10 +49,10 @@ No emulator, no CD in the drive, no installer.
 ## Screenshots
 
 ![A village in 4K, zoomed out, with a villager chosen: mini map, top bar, building bar, portrait and order buttons](docs/screenshots/village-4k.png)
-*A village in 4K, zoomed out, with a villager chosen. New GUI that resembles the traditional Age of Empires and is more functional. The castle, the pub and the barracks are cut content coming in the next beta*
+*A village in 4K, zoomed out, with a villager chosen. New GUI that resembles the traditional Age of Empires and is more functional*
 
 ![The restored information screen about a villager](docs/screenshots/villager-info.png)
-*The restored information screen about each villager, coming in the next beta*
+*The restored information screen about each villager (key I)*
 
 ![The main menu, with Quick Play and Multiplayer](docs/screenshots/main-menu.png)
 *The main menu, with Quick Play and Multiplayer*
@@ -61,7 +61,8 @@ No emulator, no CD in the drive, no installer.
 
 - **Multiplayer**: two to four players, on one network or over the internet: battles from opposite corners of a large field, alone, in teams or together against the computer, and the missions as a co-op story
 - **Quick Play**: a single-player battle against one to three computer villages, with its own [options](#quick-play) for the fight, the goal and the land
-- **Restored cut content**: a stone tower, trebuchet, ballista, walking tree, bomber, bridges, an earthquake and more, left unfinished in the game's files in 1997, now work in Quick Play and multiplayer battles. [All of it](#cut-content), and how to turn it off
+- **Restored cut content**: a castle, pub, barracks with soldiers and flamethrowers, stone tower, trebuchet, worms, bridges, an earthquake and more, left unfinished in the game's files in 1997, now work in Quick Play and multiplayer battles. [All of it](#cut-content), and how to turn it off
+- **Restored information screen about each villager**, made by the game creators and never used: name, age, work, illness, thoughts and more, with the key I
 - **Lands with names**: every map is made anew, and its name brings the same one back
 - **Native Linux version**, made with the Steam Deck in mind: no Proton, and all of it works by controller
 - **Easier building**: hold the button to keep placing fences and fields, trees and mushrooms in the way are cleared by themselves, right click takes a small thing away again
@@ -71,12 +72,18 @@ No emulator, no CD in the drive, no installer.
 - **Modern controls**: left click chooses, right click gives orders; WASD, keyboard shortcuts, Xbox controller. The 1997 mouse is still there as an option
 - **A better interface**: the build panel is always visible, the bars are smaller, and your food and drink stocks are on screen
 - **Game speed**: speed up the slow stretches or slow things down, from 50% to 400%, at any time with one key
+- **An options menu** in the game's own style, on the title and in a game (Esc): music and sound effects, full
+  screen or a window and its size, widescreen, language (English, German, French, Italian, Spanish, changed at
+  once), and the mouse, "AoE style" or as in 1997
+- **An easy mode for the story** (OPTIONS, DIFFICULTY): everything you buy costs half, your own people have double
+  health and age half as fast. The computer's villages keep the normal rules. It can be changed in the middle of a
+  mission; in a co-op story the host's choice counts
 - **Save states**, any mission from the menu, volume, language, scaling filters, windowed or fullscreen
 - **Fixes**: far-off soldiers no longer ignore orders, and the pauses while the game looked for paths are gone
 
 ## How to play
 
-**[Download the early beta](https://github.com/killer1500nw/beasts-and-bumpkins-definitive-edition/releases)**
+**[Download](https://github.com/killer1500nw/beasts-and-bumpkins-definitive-edition/releases)**
 
 You need Windows 10 or 11, or [Linux](#linux-and-steam-deck), and your own disc as an image. All of these work:
 
@@ -128,7 +135,9 @@ Save states move between the Windows and Linux versions, and both can play toget
 | Right click | the order: walk, work, pick up, attack |
 | Hold left while placing | goes on placing fences, fields, paths and farms along the way |
 | Right click while placing | removes the fence, field, tree or other small thing there for 25 gold; on empty ground it cancels |
-| Click on the small map | the chosen villagers go there; with nobody chosen, the view does |
+| Left click on the small map | the view jumps there |
+| Right click on the small map | the chosen villagers go there |
+| I, or the heart beside the face | the page about the chosen villager; again, or a click on it, closes it. Rest the mouse on a gauge to read what it means |
 | Delete | kills the chosen villagers, or removes the building or fence clicked last. At once, and nothing is paid back |
 | W A S D, arrow keys | scroll the map |
 | Mouse wheel over the small map | the whole land, or only what is near |
@@ -142,6 +151,7 @@ Save states move between the Windows and Linux versions, and both can play toget
 | Shift + 0 to 9 | add the chosen villagers to that group |
 | F5 / F8 | save / load state 1 |
 | F9, F11, F12 | vivid color (chat in multiplayer), fullscreen, scaling |
+| OPTIONS, on the title and after Esc in a game | sound, screen, language, mouse and difficulty; a click takes the next value, the right button, the wheel and the left and right arrow keys go back and forth |
 | F10 | settings: save states, missions, widescreen, speed, volume, language, mouse, cheats |
 
 **Xbox controller:** left stick pointer (right trigger slows it), A choose, B
@@ -161,7 +171,7 @@ A battle for one player, straight from the main menu. Pick a line to change it; 
 | Fight | one, two or three enemies; two or three who are allies; two with an ally on your side |
 | To win, computers | as in a [multiplayer battle](#multiplayer) |
 | The land | see [below](#the-land) |
-| More options | gold, people to begin with, buildings, cut content, illness, and whether unseen land is dark |
+| More options | gold, people to begin with, buildings, cut content, illness, aging, and whether unseen land is dark |
 
 ### Cut content
 
@@ -174,29 +184,40 @@ decides for everybody.
 The option **Cut content**, under *More options*, is *Off*, *On* or *With
 disasters*. With **Buildings** on *Step by step*, cut content comes last, once
 everything else is unlocked. On *Simple only* there are no
-tower, thumper, trebuchet and ballista.
+tower, thumper, trebuchet, ballista and barracks.
 
 | On | Gold | |
 |---|---|---|
 | Stone wall | 200 | like a fence: hold the button to draw it |
 | Stone arch | 200 | an ornament |
 | Bridge | 400 a square | goes over water, from the shore on: hold the button to draw it. Everybody can walk over it |
-| Stone tower | 3000 | shoots at enemies within nine squares by itself |
+| Cabin | 500 | a home for two families, a hut has one. Its people fall ill more often and think less of the law |
+| Pub | 1500 | brewers bring twice as much ale to the brewery, and everybody in the village is happier. A second pub adds nothing |
+| Castle | 5000 | a shelter for up to twenty. Choose villagers and click the castle: inside nothing can hurt them. Click it with nobody chosen and they come out. When it falls, they stand in the open |
+| Stone tower | 3000 | shoots at enemies within nine squares by itself; its gun comes out when there is somebody to shoot at |
 | Thumper | 3000 | pounds the ground and hurts enemies and their buildings within four squares |
 | Trebuchet | 2500 | choose it and right click, to drive there or to attack |
-| Ballista | 2500 | stands where it is built. A click turns it, Ctrl + click shoots, and then a villager comes to load it again. The bolt flies about twelve squares and wounds everybody in its way, your own people too, but no buildings |
+| Ballista | 2500 | stands where it is built, and turns, shoots and loads by itself. The bolt flies about twelve squares |
+| Barracks | 4000 | trains men, as a guild does. A click on it changes what they become: soldiers (500 gold each), who shoot from seven squares away, or flamethrower men (1000 each), deadly up close and to buildings |
 
 | With disasters, also | Gold | |
 |---|---|---|
+| Worm egg | 1500 | hatches worms, three at a time at most, that burrow to the enemy and bite three times each. They leave your own side alone |
 | Walking tree | 1000 | wanders about and eats enemy villagers it finds; it leaves your own alone |
-| Bomber | 2000 | a man with a bomb. Send him to the enemy: beside a foe or their building he blows up, with everybody around him |
+| Bomber | 2000 | a man with a bomb. Send him to the enemy: from twelve squares away he makes for them by himself, and beside a foe or their building he blows up, with everybody around him |
 | Plague crate | 800 | its green gas makes everybody near it ill, and most of them die, your own people too: put it far from home, where the enemy has to pass. Not within fourteen squares of an enemy building |
 | Cloud of fire | 600 | sets fire to what is below it |
 | Fire bombing | 1000 | eight bombs from the sky |
-| Earthquake | 5000 | deadly near the middle, and it wrecks buildings; at the edge, seven squares away, some survive |
+| Earthquake | 5000 | needs a thumper of your own to set it off. Deadly near the middle, and it wrecks buildings; at the edge, seven squares away, some survive |
 
 The last three can be sent anywhere on land you have seen, and spare nobody, your
 own people included. Delete removes a building clicked before.
+
+With cut content on, a chosen man or woman also has two more buttons beside the face:
+
+- **Meat** (the steak): click it, then a cow or a chicken. It is killed, and the meat
+  feeds the hungry of the village, once. A cow gives more than a chicken, but milk and eggs from it are over
+- **Cut a tree** (the pine): click it, then a tree, to make way
 
 ### The land
 
@@ -233,11 +254,14 @@ computer or leave it out, and starts when everybody is there.
 | Gold | to begin with: a little (2000), enough (5000), plenty (10000) or riches (20000) |
 | Buildings | all at once, step by step as in the missions, or only the simple ones |
 | Illness | none, a little, a lot |
-| Unseen land | dark until somebody of your team has been there, or shown |
+| Aging | normal; slower, half as fast; very slow, a quarter; or not at all. Children always grow up as usual, and only old age is put off, no other death |
+| Unseen land | fog of war: dark until somebody of your team has been there, or shown |
 
 If somebody's connection is lost, the computer looks after their village until they are back.
 Somebody new can join late and take over a computer's village. After a battle
 everybody is back in the menu, ready for the next.
+
+When another player writes a message (F9), three pictures come up to answer with one click.
 
 **Co-Op Story.** The missions, with a village each on the same side; the mission's
 own goals decide. The host begins or loads any mission, and friends can join in the middle.

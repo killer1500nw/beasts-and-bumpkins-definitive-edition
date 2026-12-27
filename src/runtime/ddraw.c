@@ -14,6 +14,7 @@
  */
 #define CINTERFACE
 #include "bb.h"
+#include "net.h"
 #include <mmsystem.h>
 #include <ddraw.h>
 #include <stdlib.h>
@@ -334,19 +335,6 @@ void dd_grass(int x, int y, int w, int h) {
     uint32_t r = 7;
     for (int v = 0; v < h; v++) for (int u = 0; u < w; u++) { r = r * 1103515245u + 12345u; s->bits[(y + v) * s->pitch + x + u] = c[r >> 20 & 3]; }
 }
-/* A picture larger than its tile stays off the others: what is around is kept, and put back. */
-void dd_tile(int x, int y, int w, int h, int back) {
-    enum { SIDE = 120, W = 300, H = 300 };
-    static uint8_t held[H][W];
-    Surface* s = g_draw.s;
-    if (!g_draw.on || w + 2 * SIDE > W || h + 2 * SIDE > H) return;
-    for (int v = 0; v < h + 2 * SIDE; v++) for (int u = 0; u < w + 2 * SIDE; u++) {
-        int at = x + u - SIDE, row = y + v - SIDE;
-        if (at < 0 || row < 0 || at >= s->w || row >= s->h || (u >= SIDE && u < SIDE + w && v >= SIDE && v < SIDE + h)) continue;
-        uint8_t* d = &s->bits[row * s->pitch + at];
-        if (back) *d = held[v][u]; else held[v][u] = *d;
-    }
-}
 static void panel_put(void) {
     static Kept tile[TILES];
     const uint8_t* pic[TILES];
@@ -489,9 +477,11 @@ static uint32_t jobs_of(int* n) {        /* whoever is chosen, if ours and with 
     uint32_t o = MEM32(0x553F90) + 314 * MEM32(me + 0x452);
     if (MEM8(o + 0xF7) != MEM8(0x4843F0)) return 0;
     int c = (int)MEM32(0x5E5EEE + 292 * MEM8(o + 0xF4));
-    if (c > 0 && c <= 6 && MEM32(FACE + 0x20)) *n = c;
+    if (c >= 0 && c <= 6 && MEM8(o + 0xD4) == 103 && MEM32(FACE + 0x20)) *n = c + 2 * build_killer() + (build_page() != 0);
     return o;
 }
+/* The last buttons are ours: for a man or a woman 1 kill an animal, 2 cut a tree down; for all 3, the page about them. */
+static int is_kill(uint32_t o, int i) { int k = i - (int)MEM32(0x5E5EEE + 292 * MEM8(o + 0xF4)) + 1; return k <= 0 ? 0 : build_killer() ? k : 3; }
 static int job_x(int i) { return (int)MEM32(G_WIDTH) - 134 - (i + 1) * JOB; }
 static int job_y(void) { return (int)MEM32(G_HEIGHT) - 38 - face_up(); }
 static int job_at(int x, int y) {
@@ -501,25 +491,401 @@ static int job_at(int x, int y) {
     for (int i = 0; i < n; i++) if (x >= job_x(i) && x < job_x(i) + JOB) return i;
     return -1;
 }
+/* The answers to another player's words: three pictures of the game's own that it never drew. */
+#define REPLY MEM32(0x5D1140)
+enum { REPLY_W = 52, REPLY_H = 52, REPLY_Y = 38 };
+static int reply_x(void) { return ((int)MEM32(G_WIDTH) - 3 * REPLY_W) / 2; }
+static int reply_at(int x, int y) {
+    if (!bb_up || !REPLY || !net_asked() || y < REPLY_Y || y >= REPLY_Y + REPLY_H || x < reply_x() || x >= reply_x() + 3 * REPLY_W) return -1;
+    return (x - reply_x()) / REPLY_W;
+}
 static void picture(uint32_t pic, int x, int y, int frame) {
     uint32_t a[4] = { (uint32_t)x, (uint32_t)y, (uint32_t)frame, 1 };
     guest(sub_0042FD90, pic, 4, a);
 }
+/* The build panel does not get dark at night. The game draws its frame by
+ * saying that it is day for a moment (0x429480); a picture that is kept ready
+ * (+0x60 = 0) has to be loaded anew, and darkened again. */
+#define NIGHT 0x484288u
+int dd_day(uint32_t pic) {
+    if (!pic || !MEM32(NIGHT)) return 0;
+    int dark = !MEM32(pic + 0x60) && MEM32(pic + 0xF0);
+    MEM32(NIGHT) = 0;                      /* first: the loader darkens it at night */
+    if (dark) guest(sub_004318C0, pic, 0, NULL);
+    return 1 + dark;
+}
+void dd_day_end(uint32_t pic, int was) {
+    if (!was) return;
+    MEM32(NIGHT) = 1;
+    if (was == 2) guest(sub_00430160, pic, 0, NULL);
+}
+/* What was left out has no tiles, so its own pictures are drawn there: once. */
+enum { ICON = 60, ICONS = 32, SPACE = 300, AT = 120 };
+static struct { uint32_t key; int had; uint8_t pic[ICON * ICON], mask[ICON * ICON]; } g_icon[ICONS];
+int dd_kept(int i, uint32_t key, int x, int y) {
+    Surface* s = g_draw.s;
+    if (!g_draw.on || i >= ICONS || !g_icon[i].had || g_icon[i].key != key) return 0;
+    for (int v = 0; v < ICON; v++) for (int u = 0; u < ICON; u++)
+        if (g_icon[i].mask[v * ICON + u] && x + u >= 0 && y + v >= 0 && x + u < s->w && y + v < s->h) s->bits[(y + v) * s->pitch + x + u] = g_icon[i].pic[v * ICON + u];
+    return 1;
+}
+void dd_keep(int i, uint32_t key, int x, int y, void (*draw)(int i, int x, int y)) {
+    static uint8_t a[SPACE * SPACE], b[SPACE * SPACE];
+    if (i < 0) { for (int k = 0; k < ICONS; k++) g_icon[k].had = 0; return; }
+    if (!g_draw.on || i >= ICONS) return;
+    Surface *s = g_draw.s, was = *s;
+    uint32_t gw = MEM32(G_WIDTH), clip[4];
+    memcpy(clip, PTR(G_CLIP), 16);
+    s->w = s->pitch = SPACE; s->h = SPACE;
+    MEM32(G_WIDTH) = SPACE; MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = SPACE; MEM32(G_CLIP + 12) = SPACE;
+    memset(a, 1, sizeof a); memset(b, 2, sizeof b);
+    s->bits = a; draw(i, AT, AT);
+    s->bits = b; draw(i, AT, AT);
+    s->bits = was.bits; s->w = was.w; s->h = was.h; s->pitch = was.pitch;
+    MEM32(G_WIDTH) = gw; memcpy(PTR(G_CLIP), clip, 16);
+    for (int v = 0; v < ICON; v++) for (int u = 0; u < ICON; u++) {
+        int q = (AT + v) * SPACE + AT + u;
+        g_icon[i].pic[v * ICON + u] = a[q]; g_icon[i].mask[v * ICON + u] = a[q] == b[q];
+    }
+    g_icon[i].key = key; g_icon[i].had = 1;
+    dd_kept(i, key, x, y);
+}
+/* One of the leftover pictures of the goods (112x91), or a pine (55x59), made small. */
+enum { STEAK = 4, LEG = 7, PINE = 99, GOOD_W = 28, GOOD_H = 24 };
+static void good_small(uint8_t* to, int pitch, int w, int h, int x, int y, int which) {
+    enum { W = 192, H = 160 };
+    static struct { uint32_t since; int had; uint8_t pic[GOOD_W * GOOD_H], mask[GOOD_W * GOOD_H]; } k[3];
+    static uint8_t a[W * H], b[W * H];
+    int i = which == PINE ? 2 : which == LEG;
+    uint32_t pic = MEM32(which == PINE ? 0x6AD264 : 0x6022A8);
+    Surface* s = g_draw.s;
+    if (!pic) return;
+    if (!k[i].had || k[i].since != g_turn) {
+        Surface was = *s;
+        uint32_t gw = MEM32(G_WIDTH), clip[4];
+        int at = i == 2 ? 96 : 0, x0 = W, y0 = H, x1 = 0, y1 = 0;      /* what stands on the land is drawn from its foot */
+        memcpy(clip, PTR(G_CLIP), 16);
+        s->w = s->pitch = W; s->h = H;
+        MEM32(G_WIDTH) = W; MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = W; MEM32(G_CLIP + 12) = H;
+        memset(a, 1, sizeof a); memset(b, 2, sizeof b);
+        int night = dd_day(pic);
+        s->bits = a; picture(pic, at, at, i == 2 ? 0 : which);
+        s->bits = b; picture(pic, at, at, i == 2 ? 0 : which);
+        dd_day_end(pic, night);
+        s->bits = was.bits; s->w = was.w; s->h = was.h; s->pitch = was.pitch;
+        MEM32(G_WIDTH) = gw; memcpy(PTR(G_CLIP), clip, 16);
+        for (int q = 0; q < W * H; q++) if (a[q] == b[q]) {
+            int u = q % W, v = q / W;
+            if (u < x0) x0 = u;
+            if (u >= x1) x1 = u + 1;
+            if (v < y0) y0 = v;
+            if (v >= y1) y1 = v + 1;
+        }
+        if (x1 <= x0) return;
+        if (i == 2) x0 += (x1 - x0) / 2;                       /* without its shadow */
+        int dw = x1 - x0, dh = y1 - y0, x2 = x0;
+        if (dw * GOOD_H < dh * GOOD_W) { int f = dh * GOOD_W / GOOD_H; x0 -= (f - dw) / 2; dw = f; }
+        else { int f = dw * GOOD_H / GOOD_W; y0 -= (f - dh) / 2; dh = f; }
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x0 + dw > W || y0 + dh > H) return;
+        for (int v = 0; v < GOOD_H; v++) for (int u = 0; u < GOOD_W; u++) {
+            int all = 0, in = 0;
+            for (int q = y0 + v * dh / GOOD_H; q <= y0 + ((v + 1) * dh - 1) / GOOD_H; q++) for (int p = x0 + u * dw / GOOD_W; p <= x0 + ((u + 1) * dw - 1) / GOOD_W; p++) all++, in += a[q * W + p] == b[q * W + p] && (i != 2 || p >= x2);
+            k[i].mask[v * GOOD_W + u] = in * 2 > all;
+        }
+        for (int q = 0; q < W * H; q++) if (a[q] != b[q]) a[q] = 0;
+        shrink((Pic){ a + y0 * W + x0, W, dw, dh }, (Pic){ k[i].pic, GOOD_W, GOOD_W, GOOD_H }, GOOD_W);
+        k[i].had = 1; k[i].since = g_turn;
+    }
+    for (int v = 0; v < GOOD_H; v++) for (int u = 0; u < GOOD_W; u++)
+        if (k[i].mask[v * GOOD_W + u] && x + u >= 0 && y + v >= 0 && x + u < w && y + v < h) to[(y + v) * pitch + x + u] = k[i].pic[v * GOOD_W + u];
+}
+/* All of a building on its tile, made small; what is drawn at once is the size it has on the land. */
+void dd_whole(uint32_t pic, int frame, int x, int y, int w, int h) {
+    enum { W = 360, H = 280, FOOT_X = 180, FOOT_Y = 220 };
+    static uint8_t a[W * H], b[W * H], small_[80 * 80];
+    Surface* s = g_draw.s;
+    if (!pic || !g_draw.on || w > 80 || h > 80 || x < 0 || y < 0 || x + w > s->w || y + h > s->h) return;
+    Surface was = *s;
+    uint32_t gw = MEM32(G_WIDTH), clip[4];
+    int x0 = W, y0 = H, x1 = 0, y1 = 0;
+    memcpy(clip, PTR(G_CLIP), 16);
+    s->w = s->pitch = W; s->h = H;
+    MEM32(G_WIDTH) = W; MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = W; MEM32(G_CLIP + 12) = H;
+    memset(a, 1, sizeof a); memset(b, 2, sizeof b);
+    s->bits = a; picture(pic, FOOT_X, FOOT_Y, frame);
+    s->bits = b; picture(pic, FOOT_X, FOOT_Y, frame);
+    s->bits = was.bits; s->w = was.w; s->h = was.h; s->pitch = was.pitch;
+    MEM32(G_WIDTH) = gw; memcpy(PTR(G_CLIP), clip, 16);
+    for (int q = 0; q < W * H; q++) if (a[q] == b[q]) {
+        int u = q % W, v = q / W;
+        if (u < x0) x0 = u;
+        if (u >= x1) x1 = u + 1;
+        if (v < y0) y0 = v;
+        if (v >= y1) y1 = v + 1;
+    }
+    if (x1 <= x0) return;
+    int dw = x1 - x0, dh = y1 - y0, tw = w, th = h;
+    if (dw * h > dh * w) th = dh * w / dw; else tw = dw * h / dh;      /* as it is, not pulled long */
+    if (!tw || !th) return;
+    colors_now();
+    for (int q = 0; q < W * H; q++) if (a[q] != b[q]) a[q] = 0;
+    shrink((Pic){ a + y0 * W + x0, W, dw, dh }, (Pic){ small_, 80, tw, th }, tw);
+    x += (w - tw) / 2; y += (h - th) / 2;
+    for (int v = 0; v < th; v++) for (int u = 0; u < tw; u++) {
+        int all = 0, in = 0;
+        for (int q = y0 + v * dh / th; q <= y0 + ((v + 1) * dh - 1) / th; q++) for (int p = x0 + u * dw / tw; p <= x0 + ((u + 1) * dw - 1) / tw; p++) all++, in += a[q * W + p] == b[q * W + p];
+        if (in * 2 > all) s->bits[(y + v) * s->pitch + x + u] = small_[v * 80 + u];
+    }
+}
+static int page_on(void);
+static void page_heart(int x, int y);
+static void kill_draw(int x, int y, int which) {      /* a button like the others, bare, with a steak on it */
+    Surface* s = g_draw.s;
+    picture(MEM32(which == 3 && page_on() ? 0x63F030 : 0x63F0A0), x, y, 5);
+    if (!g_draw.on && !draw_begin()) return;
+    s = g_draw.s;
+    colors_now();
+    uint8_t c = build_kill_on() == which ? nearest(150, 110, 30) : nearest(74, 78, 98);
+    for (int v = 5; v < 30; v++) for (int u = 5; u < 31; u++) if (x + u < s->w && y + v < s->h && x + u >= 0) s->bits[(y + v) * s->pitch + x + u] = c;
+    if (which == 3) { page_heart(x + 4, y + 3); return; }
+    good_small(s->bits, s->pitch, s->w, s->h, x + 4, y + 6, which == 2 ? PINE : STEAK);
+}
+/* ---- all about one villager ----
+ * The makers' page (`statscre`, 640x480), which nothing ever showed. Its painted
+ * bar at the top stays out, for there is the game's own; the face, the words,
+ * the gauges and the cloud are the villager's, and its window shows the place. */
+enum { PAGE_W = 640, PAGE_TOP = 29, PAGE_Y = 31 };
+static struct { int on, again_; uint32_t who; uint8_t view[276 * 200]; int have; } g_page;
+static int page_on(void) { return g_page.on; }
+int dd_page_on(void) { return g_page.on; }
+void dd_page(int on) {
+    int n;
+    uint32_t o = jobs_of(&n);
+    if (on < 0) on = !g_page.on;
+    if (on && (!o || MEM8(o + 0xD4) != 103 || !build_page())) return;
+    if (g_page.on && !on) MEM8(0x4847BC) = 2;       /* the panel was under it */
+    g_page.on = on; g_page.have = 0;
+}
+static void text(uint32_t font, const char* s, int x, int y, int how) {
+    uint32_t a[4] = { 0x6033D8, (uint32_t)x, (uint32_t)y, (uint32_t)how };
+    strcpy((char*)PTR(0x6033D8), s);
+    guest(sub_00430560, font, 4, a);
+}
+static int text_w(uint32_t font, const char* s) {      /* as the game counts it */
+    int w = 0;
+    for (; *s; s++) {
+        uint32_t c = (uint8_t)*s, at = font + 28 * c;
+        if (!MEM32(at + 4)) at = font + 28 * (c >= 'a' && c <= 'z' ? c - 32 : c >= 'A' && c <= 'Z' ? c + 32 : c);
+        w += MEM32(at + 4) ? (int)(MEM32(font + 0x1C04) + MEM32(at + 0x10)) : (int)(MEM32(font + 0x1C04) + MEM32(font + 0x1C08));
+    }
+    return w;
+}
+static void page_heart(int x, int y) {     /* the page's heart, for the button */
+    static uint8_t buf[PAGE_W * 480], pic[27 * 27];
+    static uint32_t since; static int had;
+    Surface* s = g_draw.s;
+    if (!g_draw.on || !build_page()) return;
+    if (!had || since != g_turn) {
+        Surface was = *s; uint32_t gw = MEM32(G_WIDTH), clip[4];
+        memcpy(clip, PTR(G_CLIP), 16);
+        s->bits = buf; s->w = s->pitch = PAGE_W; s->h = 480; MEM32(G_WIDTH) = PAGE_W;
+        MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = PAGE_W; MEM32(G_CLIP + 12) = 480;
+        picture(build_page(), 0, 0, 0);
+        s->bits = was.bits; s->w = was.w; s->h = was.h; s->pitch = was.pitch;
+        MEM32(G_WIDTH) = gw; memcpy(PTR(G_CLIP), clip, 16);
+        for (int v = 0; v < 27; v++) memcpy(pic + v * 27, buf + (398 + v) * PAGE_W + 213, 27);
+        had = 1; since = g_turn;
+    }
+    for (int v = 0; v < 27; v++) for (int u = 0; u < 27; u++)
+        if ((u - 13) * (u - 13) + (v - 13) * (v - 13) < 150 && x + u >= 0 && x + u < s->w && y + v < s->h) s->bits[(y + v) * s->pitch + x + u] = pic[v * 27 + u];
+}
+static void page_view(uint32_t o) {        /* what lies around, from the map as it was just drawn */
+    Surface* s = g_primary ? g_primary->back : NULL;
+    const uint8_t* from; int w, h, pitch;
+    if (!s) return;
+    if (g_z != 1 && g_big[1].on && g_big[1].px) from = g_big[1].px, w = g_big[1].w, h = g_big[1].h, pitch = BIG_W;
+    else from = s->bits, w = s->w, h = s->h, pitch = s->pitch;
+    int x = (int)MEM32(o + 0x120) + 20 - 138, y = (int)MEM32(o + 0x124) + 16 - 99, top = (int)bb_map_top, low = g_z != 1 ? h : (int)MEM32(PANEL + 4);
+    if (low - top < 199 || x < -138 || x > w || y < -99 || y > h) return;
+    if (x < 0) x = 0;
+    if (x > w - 275) x = w - 275;
+    if (y < top) y = top;
+    if (y > low - 198) y = low - 198;
+    for (int v = 0; v < 198; v++) memcpy(g_page.view + v * 276, from + (y + v) * pitch + x, 275);
+    g_page.have = 1;
+}
+static void page_face(uint32_t o, uint8_t* to, int pitch) {      /* 60x60, on the night sky it was painted on */
+    enum { P = 102, F = 60 };
+    static uint8_t a[P * P], b[P * P], sky[P * P], out[F * F];
+    static uint32_t since; static int had = -1;
+    int frame = (int)MEM32(0x5E5EE0 + 292 * MEM8(o + 0xF4));
+    Surface* s = g_draw.s;
+    if (had != frame || since != g_turn) {
+        Surface was = *s; uint32_t gw = MEM32(G_WIDTH), clip[4];
+        static uint8_t small_[F * F];
+        memcpy(clip, PTR(G_CLIP), 16);
+        s->w = s->pitch = s->h = P; MEM32(G_WIDTH) = P;
+        MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = MEM32(G_CLIP + 12) = P;
+        memset(a, 1, sizeof a); memset(b, 2, sizeof b); memset(sky, 0, sizeof sky);
+        s->bits = a; picture(MEM32(0x663500), 0, 0, frame);
+        s->bits = b; picture(MEM32(0x663500), 0, 0, frame);
+        s->bits = sky; if (MEM32(0x5F6E10)) picture(MEM32(0x5F6E10), 0, 0, 0);
+        s->bits = was.bits; s->w = was.w; s->h = was.h; s->pitch = was.pitch;
+        MEM32(G_WIDTH) = gw; memcpy(PTR(G_CLIP), clip, 16);
+        uint8_t mask[F * F];
+        for (int y = 0; y < F; y++) for (int x = 0; x < F; x++) mask[y * F + x] = a[y * P / F * P + x * P / F] == b[y * P / F * P + x * P / F];
+        for (int i = 0; i < P * P; i++) if (a[i] != b[i]) a[i] = 0;
+        shrink((Pic){ a, P, P, P }, (Pic){ small_, F, F, F }, F);
+        for (int y = 0; y < F; y++) for (int x = 0; x < F; x++) out[y * F + x] = mask[y * F + x] ? small_[y * F + x] : sky[(y + 5) * P + 5 + x % 58];
+        had = frame; since = g_turn;
+    }
+    for (int y = 0; y < F; y++) memcpy(to + y * pitch, out + y * F, F);
+}
+/* Which gauge the pointer has rested on for a second, or -1. */
+static const int16_t k_bar[] = { 223, 267, 312, 390, 434, 479, 556, 602 };
+static int page_bar(int X, int low) {
+    static int was = -1; static uint32_t since;
+    int x = (int)MEM32(0x4846B8) - X, y = (int)MEM32(0x4846BC), row = y - PAGE_Y + PAGE_TOP, i = 7;
+    if (row >= 304) row += 25;             /* the strip that stays out */
+    while (i >= 0 && (x < k_bar[i] - 19 || x > k_bar[i] + 23)) i--;
+    if (y < PAGE_Y || y >= low || row < 334) i = -1;
+    if (i != was) was = i, since = GetTickCount();
+    return i >= 0 && GetTickCount() - since >= 1000 ? i : -1;
+}
+/* A few words in a box above a gauge, on the page's sheet. */
+static void page_tell(uint8_t* sheet, uint32_t font, uint32_t o, int bar) {
+    enum { WIDE = 400, LINE_H = 19, LOW = 303 };
+    char t[400], *line[8], *p = t, *own;
+    int n = 0;
+    who_tell(o, bar, t);
+    if ((own = strchr(t, '\n')) != NULL) *own++ = 0;       /* how it is with this one: on a line of its own */
+    while (*p && n < 8) {                  /* cut where it fits */
+        char* cut = NULL;
+        line[n++] = p;
+        for (char* q = p; (q = strchr(q, ' ')) != NULL; q++) { *q = 0; int fits = text_w(font, p) <= WIDE; *q = ' '; if (!fits) break; cut = q; }
+        if (text_w(font, p) <= WIDE || !cut) { if (!own) break; p = own; own = NULL; continue; }
+        *cut = 0; p = cut + 1;
+    }
+    int w = 0, h = n * LINE_H + 12;
+    for (int i = 0; i < n; i++) { int u = text_w(font, line[i]); if (u > w) w = u; }
+    w += 20;
+    int x = k_bar[bar] + 2 - w / 2, y = LOW - h;
+    if (x > PAGE_W - 12 - w) x = PAGE_W - 12 - w;
+    if (x < 12) x = 12;
+    uint8_t in = nearest(24, 14, 8), edge = nearest(230, 150, 40);
+    for (int v = 0; v < h; v++) for (int u = 0; u < w; u++) sheet[(y + v) * PAGE_W + x + u] = v < 2 || u < 2 || v >= h - 2 || u >= w - 2 ? edge : in;
+    for (int i = 0; i < n; i++) text(font, line[i], x + 10, y + 19 + i * LINE_H, 0);
+}
+static void page_draw(void) {
+    static uint8_t sheet[PAGE_W * 480];
+    static uint32_t was[4], left;
+    int n;
+    uint32_t o = g_page.on ? jobs_of(&n) : 0, pic = build_page();
+    if (g_page.on && (!o || MEM8(o + 0xD4) != 103 || !pic)) { dd_page(0); o = 0; }
+    if (!o) { again(was, &left, NULL); return; }
+    int W = (int)MEM32(G_WIDTH), H = (int)MEM32(G_HEIGHT), X = (W - PAGE_W) / 2;
+    uint32_t at[4] = { (uint32_t)X, PAGE_Y, (uint32_t)X + PAGE_W, (uint32_t)H };
+    if (g_page.who != o) g_page.who = o, g_page.have = 0;
+    page_view(o);
+    if (!g_page.have || g_page.again_++ % 60 == 0) {            /* the map goes along, out of sight */
+        int x = (int)MEM32(o + 0x120), y = (int)MEM32(o + 0x124);
+        if (!g_page.have || x < 140 || x > (int)bb_map_w - 140 || y < (int)bb_map_top + 100 || y > (int)bb_map_h - 160) guest(sub_0041AD70, 0, 1, &o);
+    }
+    if (!g_draw.on && !draw_begin()) return;
+    Surface* s = g_draw.s; Surface out = *s;                 /* made on a sheet of its own first */
+    uint32_t gw = MEM32(G_WIDTH), clip[4];
+    memcpy(clip, PTR(G_CLIP), 16);
+    s->bits = sheet; s->w = s->pitch = PAGE_W; s->h = 480;
+    MEM32(G_WIDTH) = PAGE_W; MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = PAGE_W; MEM32(G_CLIP + 12) = 480;
+    picture(pic, 0, 0, 0);
+    colors_now();
+    if (g_page.have) for (int v = 0; v < 198; v++) memcpy(sheet + (67 + v) * PAGE_W + 344, g_page.view + v * 276, 275);
+    page_face(o, sheet + 67 * PAGE_W + 135, PAGE_W);
+    uint8_t dark[2] = { nearest(4, 60, 4), nearest(20, 110, 20) };
+    for (int i = 0; i < 8; i++) {
+        int v = who_gauge(o, i), up = 55 * v / 255;
+        uint8_t c = i == 5 ? nearest(230, 60, 120) : v < 64 ? nearest(200, 20, 20) : v < 128 ? nearest(240, 160, 30) : nearest(10, 230, 10);
+        for (int y = 0; y < 55; y++) for (int x = 0; x < 5; x++) sheet[(395 - y) * PAGE_W + k_bar[i] + x] = y < up ? c : dark[(x + y) & 1];
+    }
+    char t[160], second[160] = "";
+    int cloud, x = 131;
+    enum { FONT = 0x63F0D0 };
+    for (int less = 0; who_name(o, t, less), less < 2 && text_w(FONT, t) > 208; less++) {}      /* up to the picture beside it */
+    text(FONT, t, x, 164, 0);
+    who_work(o, t);  text(FONT, t, x, 185, 0);
+    sprintf(t, "%d", MEM8(o + 0xCE)); text(FONT, t, x, 206, 0);
+    who_where(o, t, 0); if (text_w(FONT, t) > 208) who_where(o, t, 1);
+    text(FONT, t, x, 227, 0);
+    who_ill(o, t);   text(FONT, t, x, 248, 0);
+    cloud = who_thinks(o, t);
+    if (text_w(FONT, t) > 205) {           /* on two lines */
+        char* cut = NULL;
+        for (char* p = t; (p = strchr(p, ' ')) != NULL; p++) { *p = 0; int fits = text_w(FONT, t) <= 205; *p = ' '; if (!fits) break; cut = p; }
+        if (cut) *cut = 0, strcpy(second, cut + 1);
+    }
+    text(FONT, t, x, 269, 0);
+    if (*second) text(FONT, second, x, 287, 0);
+    if (MEM32(0x5FE3A8)) picture(MEM32(0x5FE3A8), 30, 392, cloud);
+    int bar = page_bar(X, H - SMALL_H);
+    if (bar >= 0) page_tell(sheet, FONT, o, bar);
+    s->bits = out.bits; s->w = out.w; s->h = out.h; s->pitch = out.pitch;
+    MEM32(G_WIDTH) = gw; memcpy(PTR(G_CLIP), clip, 16);
+    int low = H - SMALL_H;                 /* the page is higher than the map: an empty strip of it stays out, and its end goes to the panel */
+    for (int y = PAGE_Y, from = PAGE_TOP; y < low; y++, from++) {
+        if (from == 304) from = 329;
+        int row = low - y <= 8 ? 480 - (low - y) : from;
+        if (row < 480 && y < s->h) memcpy(s->bits + y * s->pitch + X, sheet + row * PAGE_W, PAGE_W);
+    }
+    again(was, &left, at);
+}
 void bb_jobs_draw(void) {
     static uint32_t was[4], left;         /* where they were: that much of the map is to be drawn again */
+    static uint32_t was2[4], left2, was3[4], left3;
     int n;
     tabs_draw();
+    if (bb_up && REPLY && net_asked()) {
+        uint32_t at[4] = { (uint32_t)reply_x(), REPLY_Y, (uint32_t)reply_x() + 3 * REPLY_W, REPLY_Y + REPLY_H };
+        for (int i = 0; i < 3; i++) picture(REPLY, reply_x() + i * REPLY_W, REPLY_Y, i);
+        again(was3, &left3, at);
+    }
+    else again(was3, &left3, NULL);
+    int ours = !g_draw.on && draw_begin();  /* and given back below, or the panel comes out as the game's own */
     uint32_t o = jobs_of(&n);
     for (int i = 0; i < n; i++) {
+        if (is_kill(o, i)) { kill_draw(job_x(i), job_y(), is_kill(o, i)); continue; }
         uint8_t job = MEM8(0x5E5EE8 + 292 * MEM8(o + 0xF4) + i);
         picture(MEM32(MEM8(o + 0xFC) == job ? 0x63F030 : 0x63F0A0), job_x(i), job_y(), MEM8(0x5F6F58 + 33 * job));
     }
     uint32_t now[4] = { (uint32_t)job_x(n - 1), (uint32_t)job_y(), (uint32_t)job_x(0) + JOB + 2, (uint32_t)job_y() + 36 };
     again(was, &left, n ? now : NULL);
+    if (build_kill_on()) {                 /* and it goes with the pointer */
+        int x = (int)MEM32(0x4846B8) + 14, y = (int)MEM32(0x4846BC) + 16;
+        Surface* s = g_draw.s;
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+        if (g_draw.on) good_small(s->bits, s->pitch, s->w, s->h, x, y, build_kill_on() == 2 ? PINE : build_kill_over() == 2 ? LEG : STEAK);
+        uint32_t at[4] = { (uint32_t)x, (uint32_t)y, (uint32_t)x + GOOD_W, (uint32_t)y + GOOD_H };
+        again(was2, &left2, at);
+    }
+    else again(was2, &left2, NULL);
+    page_draw();
+    if (ours && g_draw.on) draw_end();
     g_esp += 4;
 }
 /* A click on the face, or on a button beside it. */
 void bb_face_click(void) {
+    if (page_on() && (int)ARG(1) >= PAGE_Y) { uint32_t snd = MEM32(0x4842D8); dd_page(0); guest(sub_00415860, 0, 1, &snd); MEM8(0x5C5B64) = 0; RET(1, 2); return; }
+    int answer = reply_at((int)ARG(0), (int)ARG(1));
+    if (answer >= 0) {
+        uint32_t snd = MEM32(0x4842D8);
+        guest(sub_00415860, 0, 1, &snd);
+        net_answer(answer);
+        MEM8(0x5C5B64) = 0;
+        RET(1, 2);
+        return;
+    }
     int i = job_at((int)ARG(0), (int)ARG(1)), tab = tab_at((int)ARG(0), (int)ARG(1));
     if (tab >= 0) {
         uint32_t snd = MEM32(0x4842D8);
@@ -530,7 +896,9 @@ void bb_face_click(void) {
         return;
     }
     if (i >= 0) {
-        uint32_t a = (uint32_t)i, snd = MEM32(0x4842D8);
+        int n;
+        uint32_t a = (uint32_t)i, snd = MEM32(0x4842D8), o = jobs_of(&n);
+        if (is_kill(o, i)) { if (is_kill(o, i) == 3) dd_page(-1); else build_kill_button(is_kill(o, i)); guest(sub_00415860, 0, 1, &snd); MEM8(0x5C5B64) = 0; RET(1, 2); return; }
         guest(sub_00419CD0, 0, 1, &a);
         guest(sub_00415860, 0, 1, &snd);
         MEM8(0x5C5B64) = 0;
@@ -542,6 +910,10 @@ void bb_face_click(void) {
 }
 /* The hints: of the spells' wheel and of these buttons. */
 void bb_wheel_hint(void) {
+    if (page_on() && (int)ARG(1) >= PAGE_Y) { *(char*)PTR(ARG(2)) = 0; RET(1, 3); return; }
+    static const char* say[] = { "yes", "no", "write back" };
+    int answer = reply_at((int)ARG(0), (int)ARG(1));
+    if (answer >= 0) { strcpy((char*)PTR(ARG(2)), say[answer]); RET(1, 3); return; }
     int i = job_at((int)ARG(0), (int)ARG(1)), n, tab = tab_at((int)ARG(0), (int)ARG(1));
     if (tab >= 0) {
         *(char*)PTR(ARG(2)) = 0;          /* its number says it */
@@ -550,7 +922,8 @@ void bb_wheel_hint(void) {
     }
     if (i >= 0) {
         uint32_t o = jobs_of(&n);
-        strcpy((char*)PTR(ARG(2)), (const char*)PTR(0x5F6F38 + 33 * MEM8(0x5E5EE8 + 292 * MEM8(o + 0xF4) + i)));
+        if (is_kill(o, i)) strcpy((char*)PTR(ARG(2)), is_kill(o, i) == 1 ? "kill for meat" : is_kill(o, i) == 2 ? "cut trees down" : "all about this villager");
+        else strcpy((char*)PTR(ARG(2)), (const char*)PTR(0x5F6F38 + 33 * MEM8(0x5E5EE8 + 292 * MEM8(o + 0xF4) + i)));
         RET(1, 3);
         return;
     }
@@ -560,8 +933,9 @@ void bb_wheel_hint(void) {
 /* Is this point on something that lies over the map? */
 int dd_over(int x, int y) {
     int n, w = (int)MEM32(G_WIDTH), up = face_up();
+    if (page_on() && y >= PAGE_Y) return 1;
     jobs_of(&n);
-    if (y < LOW_H || y >= (int)bb_panel_y((uint32_t)x) || job_at(x, y) >= 0 || tab_at(x, y) >= 0) return 1;
+    if (y < LOW_H || y >= (int)bb_panel_y((uint32_t)x) || job_at(x, y) >= 0 || tab_at(x, y) >= 0 || reply_at(x, y) >= 0) return 1;
     if (MEM32(FACE + 0x20) && x >= (int)(MEM32(FACE) + bb_extra) && y >= (int)MEM32(FACE + 4) - up) return 1;
     if (MEM32(0x5EAC80) && x < 0xB4 && y < 0x93) return 1;
     if (MEM8(0x6B0858 + 0x20) && x >= w - 143 && y >= 30 + wheel_down() && y < 190 + wheel_down()) return 1;
@@ -622,7 +996,7 @@ void bb_bar_end(int fresh) {
 /* ---- what there is to eat and drink ----
  * In the bar's right end, where the buttons were: the villagers, and the bread,
  * milk, water and ale in all of their own buildings together. */
-enum { G_PEOPLE, G_BREAD, G_MILK, G_WATER, G_ALE, GOODS };
+enum { G_PEOPLE, G_BREAD, G_MILK, G_WATER, G_ALE, G_MEAT, GOODS };
 static int g_good_x[GOODS + 1], g_good[GOODS];
 static uint8_t g_food[BAR_W * BAR_H];
 static void face_small(uint8_t* to, int w, int h) {        /* a villager's picture, over the stone */
@@ -648,7 +1022,7 @@ static void face_small(uint8_t* to, int w, int h) {        /* a villager's pictu
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (mask[y * w + x]) to[y * BAR_W + x] = pic[y * w + x];
 }
 void bb_bar_food(void) {
-    static const uint8_t frame[GOODS] = { 0, 1, 2, 0, 3 };
+    static const uint8_t frame[GOODS] = { 0, 1, 2, 0, 3, 0 };
     static Kept k;
     uint32_t me = MEM32(0x4844A8);
     g_esp += 4;
@@ -665,6 +1039,7 @@ void bb_bar_food(void) {
         else if (kind == 1) n[G_WATER] += have;
         else if (kind == 9) n[G_ALE] += have, ale = 1;
     }
+    n[G_MEAT] = build_meat(who);
     if (!draw_begin()) return;
     colors_now();
     Surface* s = g_draw.s;
@@ -674,12 +1049,13 @@ void bb_bar_food(void) {
     }
     for (int i = 0; i < GOODS; i++) {
         char t[12];
-        g_good_x[i] = x; g_good[i] = i != G_ALE || ale;
+        g_good_x[i] = x; g_good[i] = i == G_MEAT ? n[i] > 0 : i != G_ALE || ale;
         if (!g_good[i]) continue;
         if (i == G_PEOPLE) face_small(g_food + 6 * BAR_W + x, 28, 28);
         s->bits = g_food; s->w = s->pitch = BAR_W; s->h = BAR_H;
         MEM32(G_WIDTH) = BAR_W; MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = BAR_W; MEM32(G_CLIP + 12) = BAR_H;
-        if (i != G_PEOPLE) picture(MEM32(0x640CE0), x, 6, frame[i]);
+        if (i == G_MEAT) good_small(g_food, BAR_W, BAR_W, BAR_H, x - 4, 8, STEAK);
+        else if (i != G_PEOPLE) picture(MEM32(0x640CE0), x, 6, frame[i]);
         x += i == G_PEOPLE ? 30 : 24;
         sprintf(t, "%d", n[i]);
         for (const char* c = t; *c; c++, x += 13) picture(MEM32(0x5F9174), x, 14, *c - '0');
@@ -695,10 +1071,10 @@ void bb_bar_food(void) {
     for (int i = 0; i <= GOODS; i++) g_good_x[i] = at + g_good_x[i] * LOW_W / BAR_W;
 }
 void bb_bar_hint(void) {
-    static const uint32_t name[GOODS] = { 0, 0x603858, 0x60385C, 0x603854, 0 };
+    static const uint32_t name[GOODS] = { 0, 0x603858, 0x60385C, 0x603854, 0, 0 };
     int x = (int)ARG(0), y = (int)ARG(1);
     if (bb_up && y < LOW_H) for (int i = 0; i < GOODS; i++) if (g_good[i] && x >= g_good_x[i] && x < g_good_x[i + 1]) {
-        strcpy((char*)PTR(ARG(2)), name[i] && MEM32(name[i]) ? (const char*)PTR(MEM32(name[i])) : i == G_PEOPLE ? "villagers" : "ale");
+        strcpy((char*)PTR(ARG(2)), name[i] && MEM32(name[i]) ? (const char*)PTR(MEM32(name[i])) : i == G_PEOPLE ? "villagers" : i == G_MEAT ? "meat" : "ale");
         RET(1, 3);
         return;
     }

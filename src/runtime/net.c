@@ -252,6 +252,7 @@ typedef struct { uint8_t mode, running, me, pad; BattleSet set; char name[NET_SE
 static Lobby g_lobby;
 static volatile LONG g_changes, g_running, g_told;     /* running: the host is in a mission or a battle; told: this copy has heard of a lobby */
 static int g_people = 1;                  /* the seats with somebody in them, as bits */
+static void heard(const char* s);
 static char g_lines[16][120]; static int g_nlines;   /* to show in the game */
 
 static void line_add(const char* s) { if (g_nlines < 16) { strncpy(g_lines[g_nlines], s, 119); g_lines[g_nlines++][119] = 0; } }
@@ -329,7 +330,7 @@ static int order_ok(const WireOrder* w, uint32_t len) {
     case 5: return m[6] < MAPSIZE && m[7] < MAPSIZE;
     case 12: return m[5] < MAPSIZE && m[6] < MAPSIZE;
     case 200: memcpy(&id, m + 6, 4); return id < NOBJ && m[10] < 2;
-    case ORDER_BUILD: case ORDER_CLEAR: case ORDER_REMOVE: case ORDER_BOLT: return build_order_ok(m);
+    case ORDER_BUILD: case ORDER_CLEAR: case ORDER_REMOVE: case ORDER_TRAIN: case ORDER_KILL: case ORDER_SHELTER: return build_order_ok(m);
     case ORDER_RATE: return m[5] < RATES && m[7] < 0x80;
     case 18: return 1;
     case 19: return !memcmp(m + 6, "\0\0\0\0", 4) && m[10] == 2 && !m[13] && !m[14] && !m[15];
@@ -826,6 +827,7 @@ static void share_state(void) {
     villages();
     if (!g_ui_seed) g_ui_seed = 12345;
     MEM8(PAUSED) = 0;
+    easy_begin();                         /* the host's choice goes with it */
     int ok = state_save(tmp_path());
     uint8_t* p = ok ? read_all(tmp_path(), &n) : NULL;
     DeleteFileA(tmp_path());
@@ -1140,6 +1142,7 @@ static void host_got(Conn* c, int type, const uint8_t* p, uint32_t n) {
         clean_text(t, sizeof t);
         _snprintf(s, sizeof s - 1, "%s: %s", c->name, t); s[119] = 0;
         net_say("%s", s);
+        heard(s);
         to_all(W_CHAT, s, (uint32_t)min(strlen(s), 100), NULL);
     } else if (type == W_RESYNC) g_want_state = 1;
     else if (type == W_BYE) player_left(c, "has left");
@@ -1205,6 +1208,7 @@ static void join_got(Conn* c, int type, const uint8_t* p, uint32_t n) {
         memcpy(s, p, n);
         clean_text(s, sizeof s);
         net_say("%s", s);
+        heard(s);
     } else if (type == W_DELAY && n == 1) g_delay = p[0] < 2 ? 2 : p[0] > 60 ? 60 : p[0];
     else if (type == W_SPEED && n == 1 && p[0]) net_speed = p[0] * 4;
     else if (type == W_BYE) { g_retry = 0; c->said_bye = 2; netui_note("The host has ended the game together."); }
@@ -1458,6 +1462,18 @@ void net_again(void) {
     battle_begin(&s, name);
 }
 
+/* For a while after another player wrote, there are buttons to answer with. */
+static volatile DWORD g_heard;
+static void heard(const char* s) {        /* one's own words come back from the host */
+    size_t n = strlen(g_name);
+    if (strncmp(s, g_name, n) || s[n] != ':') g_heard = GetTickCount() | 1;
+}
+int net_asked(void) { return net_live && g_heard && GetTickCount() - g_heard < 20000; }
+void net_answer(int which) {
+    g_heard = 0;
+    if (which == 2) netui_chat();
+    else net_chat(which ? "No" : "Yes");
+}
 void net_chat(const char* text) {
     if (!net_on || !*text) return;
     char s[120];

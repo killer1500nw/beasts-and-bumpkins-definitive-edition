@@ -110,6 +110,7 @@ void bb_build_list(void) {
 
 /* After each step: who is left. */
 void quick_step(void) {
+    easy_step();
     static uint32_t begun;
     if (g_look) g_look++;
     if (g_fell == 99) { uint32_t won = 1, b = BLOCK(MEM8(0x4843F0)); g_fell = -1; MEM8(b + 0x450) = 0; guest(sub_00428CE0, b, 1, &won); }      /* --fell 99: the mission is won, for the tests */

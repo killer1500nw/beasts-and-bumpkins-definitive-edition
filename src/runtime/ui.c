@@ -23,7 +23,7 @@ void bb_net_click(void);
 
 /* ---- keys: seen where messages are, done at the main loop's next turn ---- */
 
-enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN, K_DELETE };
+enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN, K_DELETE, K_PAGE };
 static volatile LONG g_keys, g_wheel;
 
 void ui_wheel(int delta) { if (wasd_ok()) InterlockedExchangeAdd(&g_wheel, delta); }
@@ -32,7 +32,7 @@ void ui_key(const MSG* m) {
     static const struct { uint8_t vk, what; } k[] = {
         { 'F', K_WHEAT }, { 'H', K_HUT }, { 'C', K_CHICKEN }, { 'G', K_SPEED }, { VK_HOME, K_HOME }, { 'V', K_HOME },
         { VK_ADD, K_FASTER }, { VK_OEM_PLUS, K_FASTER }, { VK_SUBTRACT, K_SLOWER }, { VK_OEM_MINUS, K_SLOWER },
-        { VK_NEXT, K_OUT }, { VK_PRIOR, K_IN }, { VK_DELETE, K_DELETE } };
+        { VK_NEXT, K_OUT }, { VK_PRIOR, K_IN }, { VK_DELETE, K_DELETE }, { 'I', K_PAGE } };
     if (m->message != WM_KEYDOWN || m->lParam & (1 << 30) || !wasd_ok() || GetKeyState(VK_CONTROL) < 0) return;
     for (int i = 0; i < (int)(sizeof k / sizeof k[0]); i++) if (m->wParam == k[i].vk) InterlockedOr(&g_keys, 1 << k[i].what);
 }
@@ -155,7 +155,7 @@ void bb_group_stay(void) { RET(0, 0); }   /* the 1997 game went there with Shift
  * page gets two lines more: one begins Quick Play, for one player and so not there
  * while playing together, and after Load game one leads to pages of ours:
  * the ways to play together, who is there before a battle, and its options. */
-enum { MENU = 0x5CA308, LINE = 0x11C, TOGETHER = 0x40, LOBBY, OPTIONS, LANDS, QUICKS, MORE, QUICK = 1 };
+enum { MENU = 0x5CA308, LINE = 0x11C, TOGETHER = 0x40, LOBBY, OPTIONS, LANDS, QUICKS, MORE, SETTINGS, SETTINGS_END = SETTINGS + O_PAGES, INGAME = 5, SAVE_GAME = 2, QUICK = 1 };
 static volatile LONG g_ask;               /* 1 host a battle, 2 join, 3 leave, 4 host the story, 5 name the land: asked in the menu */
 static void line_in(uint32_t menu, int i) {
     memmove(PTR(menu + 0x11E + LINE * (i + 1)), PTR(menu + 0x11E + LINE * i), (size_t)LINE * (MEM32(menu + 0x16) - i));
@@ -180,10 +180,11 @@ static const struct { const char* ini; const char* name; int at, n, first; const
     { "wild", "CORNERS", offsetof(BattleSet, wild), 2, 0, { "ALL ALIKE", "ALL DIFFERENT" } },
     { "near", "VILLAGES", offsetof(BattleSet, near_), 2, 0, { "FAR APART", "CLOSE TOGETHER" } },
     { "folk", "PEOPLE", offsetof(BattleSet, folk), 3, 0, { "A FEW", "MORE", "MANY" } },
-    { "cut", "CUT CONTENT", offsetof(BattleSet, cut), 3, 1, { "OFF", "ON", "WITH DISASTERS" } } };
+    { "cut", "CUT CONTENT", offsetof(BattleSet, cut), 3, 1, { "OFF", "ON", "WITH DISASTERS" } },
+    { "age", "AGING", offsetof(BattleSet, age), 4, 0, { "NORMAL", "SLOWER", "VERY SLOW", "NOT AT ALL" } } };
 enum { OPTS = sizeof k_option / sizeof k_option[0], WAY = 0, LAND = 2, WOOD = 8, NONE = 255 };
 /* What is on which page, from its first line on. */
-static const uint8_t k_battle[] = { 0, 1, 3, 4, 13, 5, 14, 6, 7, NONE }, k_more[] = { 4, 13, 5, 14, 6, 7, NONE }, k_lands[] = { LAND, 8, 9, 10, 11, 12, NONE };
+static const uint8_t k_battle[] = { 0, 1, 3, NONE }, k_more[] = { 4, 13, 5, 14, 6, 15, 7, NONE }, k_lands[] = { LAND, 8, 9, 10, 11, 12, NONE };
 static const uint8_t* page_options(uint32_t page) { return page == OPTIONS ? k_battle : page == MORE ? k_more : k_lands; }
 
 /* Quick Play's own: whom one fights says who is there and on which side. */
@@ -300,22 +301,43 @@ static void option_next(int i) {
     present_ini_set_int(section(), k_option[i].ini, *option(i));
     net_set_changed();
 }
+/* The options (options.c). Their letters are the small ones, which have
+ * numbers too: a line's first word is which letters, the last whether it can
+ * be chosen. */
+static void settings_page(uint32_t menu, int page) {
+    char s[80];
+    int n = 0, plain;
+    for (; options_line(page - SETTINGS, n, s, &plain); n++) {
+        line_text(menu, n, s);
+        MEM32(menu + 0x11E + LINE * n) = page == SETTINGS ? 0 : 1;
+        MEM32(menu + 0x11E + LINE * n + 0x118) = !plain;
+    }
+    line_text(menu, n, "BACK");
+    MEM32(menu + 0x11E + LINE * n) = 0;
+    MEM32(menu + 0x11E + LINE * n + 0x118) = 1;
+    MEM32(menu + 6) = (uint32_t)page;
+    MEM32(menu + 0x16) = (uint32_t)++n;
+    if ((int)MEM32(menu + 0xA) >= n) MEM32(menu + 0xA) = 0;
+}
 void bb_menu_page(void) {
     uint32_t menu = g_ecx;
     int page = (int)ARG(0), n = 0;
     if (page == TOGETHER && net_on) page = LOBBY;
     if ((page == LOBBY || page == OPTIONS) && !net_on) page = TOGETHER;
-    if ((page == QUICKS || page == MORE) && net_on) page = LOBBY;
+    if (page == QUICKS && net_on) page = LOBBY;
     if (page >= TOGETHER) ARG(0) = 1;                          /* lines like its own */
     sub_0041ED10();
     if (page == 1) {
         g_quick = !net_on;
         if (g_quick) { line_in(menu, QUICK); line_text(menu, QUICK, "QUICK PLAY"); }
         line_in(menu, 2 + g_quick); line_text(menu, 2 + g_quick, "MULTIPLAYER");
+        line_in(menu, 3 + g_quick); line_text(menu, 3 + g_quick, "OPTIONS");
         return;
     }
+    if (page == INGAME) { line_in(menu, SAVE_GAME + 1); line_text(menu, SAVE_GAME + 1, "OPTIONS"); return; }
     if (page < TOGETHER) return;
     char s[80];
+    if (page >= SETTINGS) { settings_page(menu, page); return; }
     int host = net_on == NET_HOST, lobby = net_lobby();
     if (page == TOGETHER) {
         line_text(menu, n++, "BATTLE"); line_text(menu, n++, "CO OP STORY"); line_text(menu, n++, "JOIN A GAME"); line_text(menu, n++, "BACK");
@@ -343,6 +365,7 @@ void bb_menu_page(void) {
             if (net_on != NET_JOIN) line_text(menu, n++, "TYPE ITS NAME");
         }
         for (const uint8_t* o = page_options((uint32_t)page); *o != NONE; o++) { option_text(*o, s); line_text(menu, n++, s); }
+        if (page == OPTIONS) line_text(menu, n++, "MORE OPTIONS");
         line_text(menu, n++, "BACK");
     }
     MEM32(menu + 6) = (uint32_t)page;
@@ -357,9 +380,22 @@ void bb_menu_pick(void) {
     int i = (int)MEM32(menu + 0xA), last = (int)MEM32(menu + 0x16) - 1, host = net_on == NET_HOST;
     if (page == 1 && g_quick && i == QUICK) { quick_remembered(); page_go(QUICKS); g_esp += 4; return; }
     if (page == 1 && i == 0) quick_forget();
-    if (page == 1 && i > QUICK && i != (int)at) MEM32(menu + 0xA) = i - g_quick - (i > (int)at);
+    if ((page == 1 && i == (int)at + 1) || (page == INGAME && i == SAVE_GAME + 1)) { page_go(SETTINGS); g_esp += 4; return; }
+    if (page == INGAME && i > SAVE_GAME) MEM32(menu + 0xA) = i - 1;
+    if (page == 1 && i > QUICK && i != (int)at) MEM32(menu + 0xA) = i - g_quick - 2 * (i > (int)at);
     if (page < TOGETHER && !(page == 1 && i == (int)at)) { sub_0041F810(); return; }
     g_esp += 4;
+    if (page >= SETTINGS) {
+        if (g_cur_func == 0x0041EC60) {                   /* the mouse: a click beside the lines is not one on the last chosen */
+            int x = (int)MEM32(g_esp + 8), y = (int)MEM32(g_esp + 12);
+            uint32_t r = menu + 0x11E + LINE * (uint32_t)i + 0x104;
+            if (x < (int)MEM32(r) || y < (int)MEM32(r + 4) || x > (int)MEM32(r + 8) || y > (int)MEM32(r + 12)) return;
+        }
+        if (i == last) page_go(page > SETTINGS ? SETTINGS : MEM32(G_MODE) == 2 ? INGAME : 1);
+        else if (page == SETTINGS) page_go(SETTINGS + 1 + (uint32_t)i);
+        else { options_step((int)page - SETTINGS, i, 1, 1); page_go(page); }
+        return;
+    }
     if (page == 1) page_go(TOGETHER);
     else if (page == TOGETHER) {
         if (i == last) page_go(1);
@@ -380,7 +416,8 @@ void bb_menu_pick(void) {
         if (i == 1) { g_foes = (g_foes + 1) % FOES; present_ini_set_int("quick", "foes", g_foes); foes_set(); }
         else option_next(i == 2 ? 1 : 3);
         page_go(QUICKS);
-    } else if (i == last) page_go(net_on ? LOBBY : QUICKS);
+    } else if (i == last) page_go(!net_on ? QUICKS : page == MORE ? OPTIONS : LOBBY);
+    else if (page == OPTIONS && i == last - 1) page_go(MORE);
     else if (host || !net_on) {
         if (page == LANDS && i == 0) { new_land(); net_set_changed(); }
         else if (page == LANDS && i == 1) { InterlockedExchange(&g_ask, 5); return; }
@@ -389,6 +426,35 @@ void bb_menu_pick(void) {
     }
 }
 /* Asked between two turns of the game, as the F10 menu's commands are. */
+int ui_options(void) { uint32_t p = MEM32(MENU + 6); return MEM32(MENU) && p >= SETTINGS && p < SETTINGS_END; }
+void ui_page_fresh(void) { InterlockedExchange(&g_fresh, 1); }
+static volatile LONG g_turn;              /* the wheel, in its own parts */
+int ui_step(const MSG* m) {
+    if (!ui_options()) return 0;
+    if (m->message == WM_MOUSEWHEEL) InterlockedExchangeAdd(&g_turn, GET_WHEEL_DELTA_WPARAM(m->wParam));
+    else if (m->message == WM_RBUTTONDOWN || m->message == WM_RBUTTONDBLCLK) InterlockedExchangeAdd(&g_turn, -WHEEL_DELTA);
+    else if (m->message == WM_KEYDOWN && (m->wParam == VK_LEFT || m->wParam == VK_RIGHT)) InterlockedExchangeAdd(&g_turn, m->wParam == VK_LEFT ? -WHEEL_DELTA : WHEEL_DELTA);
+    else return m->message == WM_RBUTTONUP || (m->message == WM_KEYUP && (m->wParam == VK_LEFT || m->wParam == VK_RIGHT));
+    return 1;
+}
+static void options_tick(void) {
+    if (!MEM32(MENU)) return;
+    uint32_t page = MEM32(MENU + 6), i = MEM32(MENU + 0xA);
+    LONG turn = g_turn / WHEEL_DELTA;
+    if (!ui_options()) { InterlockedExchange(&g_turn, 0); if (page == INGAME && InterlockedExchange(&g_fresh, 0)) page_go(page); return; }
+    if (turn) {
+        InterlockedExchangeAdd(&g_turn, -turn * WHEEL_DELTA);
+        if (page == SETTINGS || i + 1 >= MEM32(MENU + 0x16)) return;
+        options_step((int)page - SETTINGS, (int)i, turn < 0 ? -1 : 1, 0);
+        sound(0x484304);
+        page_go(page);
+    }
+    static int w0, h0;
+    int w = 0, h = 0;
+    present_client(&w, &h);               /* the window has another size a little after it is asked to */
+    if (w != w0 || h != h0) { w0 = w; h0 = h; InterlockedExchange(&g_fresh, 1); }
+    if (InterlockedExchange(&g_fresh, 0)) page_go(page);
+}
 int ui_asked(void) { return (int)InterlockedExchange(&g_ask, 0); }
 static void menu_tick(void) {
     static int was, changes;
@@ -410,6 +476,7 @@ static void menu_tick(void) {
 }
 
 void ui_tick(int x, int y) {
+    options_tick();
     menu_tick();
     quick_tick();
     if (!net_on && ME && MEM32(G_MODE) == 2) for (int g = 0; g < GROUPS; g++) if (SIZE(g) > 32) { ui_groups_clean(); break; }    /* a save from before */
@@ -427,6 +494,7 @@ void ui_tick(int x, int y) {
     if (k & 1 << K_WHEAT && map) place(0x4E, "Wheat can not be planted yet");
     if (k & 1 << K_HUT && map) place(0x71, "Peasant huts can not be built yet");
     if (k & 1 << K_CHICKEN && map) place(0x6F, "Chickens can not be bought yet");
+    if (k & 1 << K_PAGE && map) dd_page(-1);
     if (k & 1 << K_DELETE && map) build_delete();
     if (k & 1 << K_SPEED) speed(1, 1);
     if (k & 1 << K_FASTER) speed(1, 0);
@@ -444,7 +512,7 @@ static void let_go(void) { guest(sub_00427810, MEM32(0x4844A8), 0, NULL); }
 
 void bb_left_up(void) {
     uint32_t o = MEM32(TARGET);
-    if (build_ballista()) { RET(0, 0); return; }
+    if (build_kill_click(o) || build_ballista()) { RET(0, 0); return; }
     if (!g_opt.mouse || MEM32(0x484738) || MEM8(0x4843E8)) { bb_net_click(); return; }      /* Ctrl: attack, destroy */
     uint8_t type = o ? MEM8(o + 0xD4) : 0, kind = MEM8(KIND);
     if (!MEM8(0x5C5B64)) build_pick(o);
@@ -462,32 +530,47 @@ void bb_left_up(void) {
     RET(0, 0);
 }
 
-/* The map of the land: whoever is chosen goes there, with either button; with
- * nobody chosen, or a building, the left one shows that place. */
+/* The map of the land: the left button shows that place at once, whoever is
+ * chosen, and the right one sends them there. With the mouse as in 1997 the
+ * left one sends them, for there the right one has no orders. */
+static int g_send;
 void bb_land_click(void) {
     uint8_t n = ME ? CHOSEN : 0;
+    uint32_t on_the_way = MEM32(0x4846EC);
     ARG(1) += bb_up; MEM32(0x4846BC) += bb_up;
-    if (n && !ours()) CHOSEN = 0;
+    if (n && (!ours() || (g_opt.mouse && !g_send))) CHOSEN = 0;
+    MEM32(0x4846EC) = 0;
     sub_004295B0();
     if (n) CHOSEN = n;
     MEM32(0x4846BC) -= bb_up;
+    if (MEM32(0x4846EC)) {                /* the game glides there; this is the glide's end */
+        MEM32(0x5FE288) = MEM32(0x6A8F28); MEM32(0x5FE290) = MEM32(0x6A8F24);
+        MEM32(0x4846F0) = MEM32(0x4846F4) = MEM32(0x4846F8) = MEM32(0x4846FC) = 0;
+        MEM32(0x4846EC) = 0;
+    } else MEM32(0x4846EC) = on_the_way;
 }
 static int land_go(int x, int y) {
     if (!MEM32(0x5EAC80) || MEM8(0x5EAC8D) || x >= 0xAC || y + (int)bb_up <= 0x30 || y + (int)bb_up >= 0x92) return 0;
     uint32_t a[2] = { (uint32_t)y, (uint32_t)x };
+    g_send = 1;
     if (ours()) guest(bb_land_click, 0x5EAC80, 2, a);
+    g_send = 0;
     return 1;
 }
 
 static int g_closed;                      /* this press shut a building's card */
-void bb_right_down(void) { g_closed = MEM32(0x640CE8) != 0; sub_0041C490(); }
+void bb_right_down(void) {
+    g_closed = MEM32(0x640CE8) != 0 || dd_page_on();
+    if (dd_page_on()) { dd_page(0); RET(0, 0); return; }
+    sub_0041C490();
+}
 
 void bb_right_up(void) {                  /* let go again without having scrolled */
     uint32_t me = MEM32(0x4844A8);
     int x = (int)MEM32(0x4846B8), y = (int)MEM32(0x4846BC);
     if (!g_opt.mouse) { sub_00427810(); return; }
     RET(0, 0);
-    if (build_right(x, y)) return;
+    if (build_kill_end() || build_right(x, y)) return;
     if (MEM8(0x5C5B64) || MEM8(0x5E4740)) { MEM8(0x5E4740) = 0; return; }        /* not here after all */
     if (!g_closed && !MEM32(0x48443C) && land_go(x, y)) return;
     if (g_closed || !me || !MEM8(me + 0x451) || MEM32(0x48443C) || dd_over(x, y)) return;

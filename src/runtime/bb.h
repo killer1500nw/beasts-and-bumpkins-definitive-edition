@@ -76,6 +76,7 @@ typedef struct {
     int mouse;                            /* left chooses, right does; 0: as in 1997 */
     int groups;                           /* their tabs under the bar */
     int land;                             /* the small map shows all of it */
+    int easy;                             /* the story (easy.c) */
     int width;                            /* of the map; 640 is the original's (dd_view) */
 } bb_options;
 extern bb_options g_opt;
@@ -117,10 +118,33 @@ LPARAM dd_unscale(LPARAM l);
 void pace_compose(void);
 uint32_t bb_big(uint32_t v);              /* from the screen to the zoomed map */
 int  dd_panel(int x, int y, int way);      /* over a build panel wider than the screen: turns it, and says so */
-void dd_tile(int x, int y, int w, int h, int back);     /* what is around a tile: 0 is kept, 1 put back */
+int  dd_day(uint32_t pic);                /* at night: as it is by day, until dd_day_end gets what this gave */
+void dd_day_end(uint32_t pic, int was);
+int  dd_kept(int i, uint32_t key, int x, int y);                         /* a tile's picture as it was kept; 0: there is none */
+void dd_keep(int i, uint32_t key, int x, int y, void (*draw)(int i, int x, int y));      /* draws and keeps it; i < 0 forgets all */
+void dd_whole(uint32_t pic, int frame, int x, int y, int w, int h);      /* all of it, made small, on a tile */
 void dd_grass(int x, int y, int w, int h);   /* on a tile being drawn */
 int  dd_over_land(int x, int y);          /* on the small map */
 void opt_land(int whole);                 /* host.c */
+void opt_keep(void);                      /* writes the settings down */
+void note(const char* s);                 /* a few words in the title bar */
+/* easy.c: the easy story */
+int  easy_on(void);
+int  easy_for(uint32_t p);               /* a person plays p, and it is on */
+void easy_begin(void);
+void easy_step(void);
+void easy_tell(void);
+uint32_t bb_cost(uint32_t gold, uint32_t p);
+/* options.c: the pages behind OPTIONS */
+enum { O_ROOT, O_SOUND, O_SCREEN, O_LANGUAGE, O_CONTROLS, O_DIFFICULTY, O_PAGES };
+int  options_line(int page, int i, char* s, int* plain);
+void options_step(int page, int i, int way, int round);
+int  options_screen(void);
+int  options_language(void);
+int  options_language_there(int l);
+int  ui_step(const MSG* m);               /* ui.c: a key, the wheel or the right button on such a page */
+int  ui_options(void);                    /* one of them is up */
+void ui_page_fresh(void);
 int  dd_over(int x, int y);               /* on something that lies over the map */
 void guest(recomp_func_t fn, uint32_t ecx, int n, const uint32_t* args);   /* one of the game's functions */
 
@@ -152,7 +176,25 @@ int  build_right(int mx, int my);
 void build_pick(uint32_t o);
 void build_delete(void);
 extern const char* g_test_build;          /* --build T,X,Y@MS/...: what is ordered then, to test */
-int  build_ballista(void);                /* a click on one's own: it turns, or with Ctrl shoots */
+const char* build_soldier(uint32_t o);     /* what the barracks made of him, or NULL */
+uint32_t build_page(void);                /* the picture of the page about a villager */
+void who_name(uint32_t o, char* to, int less);
+void who_work(uint32_t o, char* to);
+void who_where(uint32_t o, char* to, int less);
+void who_ill(uint32_t o, char* to);
+int  who_thinks(uint32_t o, char* to);    /* and the cloud with it */
+int  who_gauge(uint32_t o, int i);
+void who_tell(uint32_t o, int i, char* to);          /* what a gauge means, and for this one */
+void dd_page(int on);                     /* 1 open, 0 shut, -1 the other */
+int  dd_page_on(void);
+int  build_killer(void);                  /* whoever is chosen can kill an animal: a button for it */
+int  build_kill_on(void);
+int  build_kill_over(void);               /* under the pointer: 1 a cow, 2 a chicken of one's own */
+void build_kill_button(int which);         /* 1 kill, 2 cut a tree down */
+int  build_kill_click(uint32_t o);        /* 1: it was for that */
+int  build_kill_end(void);
+int  build_meat(uint32_t p);              /* what the village has */
+int  build_ballista(void);                /* a click on one's own: it is chosen */
 void build_list(uint32_t block);
 int  quick_all(uint32_t block);           /* quick.c */
 void build_step(uint32_t ticks);         /* inside the world: what the cut things do by themselves */

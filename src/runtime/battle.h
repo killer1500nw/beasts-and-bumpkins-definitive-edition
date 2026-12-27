@@ -11,7 +11,7 @@ enum { B_OPEN, B_COMPUTER, B_CLOSED, B_PERSON };                    /* who has a
 enum { MAPNAME = 16 };
 typedef struct {
     uint8_t way, level, land, goal, gold, build, sick, fog;
-    uint8_t wood, water, rock, wild, near_, folk, cut, pad;         /* 0 to 3 each of the first three; cut: what the makers left out can be built */
+    uint8_t wood, water, rock, wild, near_, folk, cut, age;         /* 0 to 3 each of the first three; cut: what the makers left out can be built; age: 0 as ever, to 3 not at all */
     uint8_t who[4], team[4];
     char map[MAPNAME];                    /* A to Z and spaces: the same name and options make the same land */
     uint32_t seed;                        /* this battle's own number; makes the land too if it has no name */

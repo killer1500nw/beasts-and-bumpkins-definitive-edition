@@ -68,7 +68,7 @@ uint32_t battle_team(uint32_t p) {        /* a friend is of the first village of
 }
 int battle_ok(const BattleSet* s) {
     if (s->way >= B_WAYS || s->level >= B_LEVELS || s->land >= B_LANDS || s->goal >= B_GOALS || s->gold > 3 || s->build >= B_BUILDS || s->sick > 2 || s->fog > 1) return 0;
-    if (s->wood > 3 || s->water > 3 || s->rock > 3 || s->wild > 1 || s->near_ > 1 || s->folk > 2 || s->cut > 2) return 0;
+    if (s->wood > 3 || s->water > 3 || s->rock > 3 || s->wild > 1 || s->near_ > 1 || s->folk > 2 || s->cut > 2 || s->age > 3) return 0;
     for (int p = 0; p < 4; p++) if (s->who[p] > B_PERSON || s->team[p] > 3) return 0;
     for (int i = 0; i < MAPNAME; i++) { char c = s->map[i]; if (!c) break; if (i == MAPNAME - 1 || (c != ' ' && (c < 'A' || c > 'Z'))) return 0; }
     return 1;
@@ -540,7 +540,10 @@ static void computer(int p) {
     if (t >= W->ai[p].spawn && people(p) >= BEATEN) {
         int n = army(p, NULL, &x, &y);
         W->ai[p].spawn = t + k_level[L].every * MINUTE;
-        for (int k = 0; k < k_level[L].group && n + k < k_level[L].cap; k++) recruit(p, k_soldiers[(t / 7 + (uint32_t)(k + p)) % (L == B_HARD ? 8 : L == B_NORMAL ? 5 : 3)]);
+        for (int k = 0; k < k_level[L].group && n + k < k_level[L].cap; k++) {
+            uint8_t trade = k_soldiers[(t / 7 + (uint32_t)(k + p)) % (L == B_HARD ? 8 : L == B_NORMAL ? 5 : 3)];
+            recruit(p, trade == 17 && W->set.cut < 2 ? 7 : trade);      /* bombers belong to the disasters */
+        }
     }
     if (t >= W->ai[p].attack) {
         W->ai[p].attack = t + MINUTE;

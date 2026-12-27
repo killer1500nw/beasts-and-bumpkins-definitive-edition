@@ -200,6 +200,7 @@ static void opt_save(void) {
     present_ini_set_int("game", "run_in_background", g_opt.background);
     present_ini_set_int("game", "confine_mouse", g_opt.confine);
     present_ini_set_int("game", "cheats", g_opt.cheats);
+    present_ini_set_int("game", "easy_story", g_opt.easy);
     present_ini_set_int("game", "map_width", g_opt.width);
     present_ini_set_int("game", "right_click_acts", g_opt.mouse);
     present_ini_set_int("game", "group_tabs", g_opt.groups);
@@ -215,6 +216,7 @@ static void opt_load(void) {
     g_opt.background = present_ini_int("game", "run_in_background", 0) != 0;
     g_opt.confine = present_ini_int("game", "confine_mouse", 1) != 0;
     g_opt.cheats = present_ini_int("game", "cheats", 0) != 0;
+    g_opt.easy = present_ini_int("game", "easy_story", 0) != 0;
     g_opt.width = clampi(present_ini_int("game", "map_width", BB_WIDTH), 640, 1120);
     g_opt.mouse = present_ini_int("game", "right_click_acts", 1) != 0;
     g_opt.groups = present_ini_int("game", "group_tabs", 1) != 0;
@@ -223,6 +225,8 @@ static void opt_load(void) {
     g_opt.skip_intro = present_ini_int("game", "skip_intro", 0) != 0;
 }
 
+static int g_easy_log;
+void opt_keep(void) { opt_save(); }
 void opt_land(int whole) { if (g_opt.land != whole) { g_opt.land = whole; opt_save(); } }
 
 /* The next speed up or down; round again from the fastest to 100%, if so asked. */
@@ -332,8 +336,8 @@ static void title_menu(void* mv) {
     for (int i = 0; i < N(k_vol); i++) { sprintf(t, "%d%%", k_vol[i]); AppendMenuA(s, MF_STRING | (g_opt.music == k_vol[i] ? MF_CHECKED : 0), M_MUSIC + i, t); }
     s = sub(m, "Effects volume");
     for (int i = 0; i < N(k_vol); i++) { sprintf(t, "%d%%", k_vol[i]); AppendMenuA(s, MF_STRING | (g_opt.sfx == k_vol[i] ? MF_CHECKED : 0), M_SFX + i, t); }
-    s = sub(m, "Language (from the next start)");
-    for (int i = 0; i < N(k_lang); i++) AppendMenuA(s, MF_STRING | (g_opt.language == i ? MF_CHECKED : 0), M_LANG + i, k_lang[i]);
+    s = sub(m, "Language");
+    for (int i = 0; i < N(k_lang); i++) AppendMenuA(s, MF_STRING | (options_language_there(i) ? 0 : MF_GRAYED) | (g_opt.language == i ? MF_CHECKED : 0), M_LANG + i, k_lang[i]);
     AppendMenuA(m, MF_STRING | (g_opt.background ? MF_CHECKED : 0), M_BACK, "Keep running in the background");
     AppendMenuA(m, MF_STRING | (g_opt.confine ? MF_CHECKED : 0), M_CONFINE, "Keep the mouse in the window");
     AppendMenuA(m, MF_STRING | (g_opt.mouse ? MF_CHECKED : 0), M_MOUSE, "Left click chooses, right click gives orders");
@@ -341,7 +345,7 @@ static void title_menu(void* mv) {
     AppendMenuA(m, MF_STRING | (g_opt.skip_intro ? MF_CHECKED : 0), M_INTRO, "Skip the intro videos");
     AppendMenuA(m, MF_STRING | (net_on ? MF_GRAYED : 0) | (g_opt.cheats ? MF_CHECKED : 0), M_CHEATS, "Cheats (F11, then G gold, C copy, Ctrl+F6 no fog)");
     AppendMenuA(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuA(m, MF_STRING | MF_GRAYED, 0, "Definitive Edition " BB_VERSION " (early beta)");
+    AppendMenuA(m, MF_STRING | MF_GRAYED, 0, "Definitive Edition " BB_VERSION);
     AppendMenuA(m, MF_STRING, M_QUIT, "Quit");
 }
 /* The cheats' keys work in the game's editor, which its F11 turns on and off:
@@ -593,7 +597,7 @@ static void wasd_tick(void) {             /* a menu came up, or another window: 
 static void menu_place(void) {
     uint32_t mode = MEM32(G_MODE), view = MEM32(0x48443C);
     int map = mode == 2 && !MEM32(0x5CA308) && view != 2 && view != 3;
-    present_title.menu_anywhere = !MEM32(0x484700) && (!map || (view < 2 && g_my < 41 - (int)bb_up));
+    present_title.menu_anywhere = !ui_options() && !MEM32(0x484700) && (!map || (view < 2 && g_my < 41 - (int)bb_up));
 }
 
 static void saw_message(const MSG* m) {
@@ -616,7 +620,7 @@ static void saw_message(const MSG* m) {
 /* The game polls for messages without ever waiting, so this is where each turn
  * of its loop begins: the pad, the settings, and a short rest when idle. */
 static void shim_PeekMessageA(void) {
-    if (g_cur_func == MAIN_LOOP && MEM32(G_MODE)) { do_net(); do_states(); net_main_loop(); ui_tick(g_mx, g_my); }
+    if (g_cur_func == MAIN_LOOP && MEM32(G_MODE)) { if (g_easy_log) easy_tell(); do_net(); do_states(); if (options_language()) ui_page_fresh(); net_main_loop(); ui_tick(g_mx, g_my); }
     if (g_cur_func == MAIN_LOOP) { if (g_opt.cheats && !net_live) MEM32(G_CHEATS) = 1; dd_view(); wasd_tick(); menu_place(); }   /* a loaded state has its own */
     MSG* m = (MSG*)PTR(ARG(0));
     HWND w = (HWND)PTR(ARG(1));
@@ -625,6 +629,7 @@ static void shim_PeekMessageA(void) {
     dd_late();
     mach_leave();
     switch (ui_asked()) { case 1: netui_host(g_wnd, NET_BATTLE); break; case 4: netui_host(g_wnd, NET_STORY); break; case 2: netui_join(g_wnd); break; case 3: g_net_want = 1; break; case 5: netui_map(g_wnd); }
+    if (options_screen()) ui_page_fresh();
     if (!g_headless || g_pad_script) pad_tick();
     if (!g_headless) confine_tick();
     for (;;) {
@@ -635,6 +640,10 @@ static void shim_PeekMessageA(void) {
         if (m->hwnd == g_wnd && (m->message == WM_KEYDOWN || m->message == WM_KEYUP) && (m->wParam == VK_F5 || m->wParam == VK_F8)) {
             if (!(rm & PM_REMOVE)) PeekMessageA(m, w, m->message, m->message, PM_REMOVE);
             continue;                     /* the save states' keys: not the game's (F5 plays a demo) */
+        }
+        if (m->hwnd == g_wnd && ui_step(m)) {
+            if (!(rm & PM_REMOVE)) PeekMessageA(m, w, m->message, m->message, PM_REMOVE);
+            continue;
         }
         if (m->hwnd == g_wnd && m->message == WM_MOUSEWHEEL && MEM32(G_MODE) == 2) {
             if (!(rm & PM_REMOVE)) PeekMessageA(m, w, m->message, m->message, PM_REMOVE);
@@ -894,6 +903,8 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--watchdog") && v) g_watchdog_s = strtoul(argv[++i], NULL, 0);
         else if (!strcmp(a, "--skip-intro")) g_opt.skip_intro = 1;
         else if (!strcmp(a, "--cheats")) g_opt.cheats = 1;
+        else if (!strcmp(a, "--easy")) g_opt.easy = 1;
+        else if (!strcmp(a, "--easy-log")) g_easy_log = 1;
         else if (!strcmp(a, "--trace-files")) g_trace_files = 1;
         else if (!strcmp(a, "--trace-ddraw")) g_trace_dd = 1;
         else if (!strcmp(a, "--trace-native")) native32_trace_native = 1;

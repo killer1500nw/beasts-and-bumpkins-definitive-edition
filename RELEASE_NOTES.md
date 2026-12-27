@@ -1,4 +1,4 @@
-**Early beta.** Expect bugs. Saves may not carry over to later versions.
+**Version 1.0.** There may still be bugs, and saves may not carry over to later versions.
 
 You need your own Beasts & Bumpkins disc (1997) as an image. No game files are included.
 

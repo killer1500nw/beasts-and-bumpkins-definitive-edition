@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0.0
+
+The first full version. More restored cut content, for Quick Play and multiplayer battles:
+
+- The **barracks**, which train two new fighters: soldiers who shoot from afar, and flamethrower men
+- The **cabin**, a home for two families, with more illness and crime
+- The **pub**: brewers bring twice the ale, and the village is happier
+- The **castle**: villagers sent inside are safe until it falls
+- The **worm egg**, with disasters: worms hatch from it and burrow toward the enemy
+- Cows and chickens can be killed for **meat**, and villagers can cut **trees** down, each with a button of its own so that it does not happen by accident
+- The ballista turns, shoots and loads by itself
+- The stone tower's gun comes out only while it has somebody to shoot at
+- The bomber stays where he is sent instead of strolling home, makes for the nearest enemy he sees, and reaches large buildings too
+- An earthquake needs a thumper of your own, which sets it off
+
+And for everything:
+
+- An **options menu** on the title and in the menu during a game: music and sound effects, full screen or a window and its size, widescreen, language, and the mouse "AoE style" or as in 1997
+- An **easy mode** for the story, in the options: half the costs, double health for your own people, and they age half as fast. The computer's villages keep the normal rules
+- The language changes at once, voices and texts, without a new start (except while playing together)
+- The makers' unused **page about a villager**: name, age, work, illness, thoughts and eight gauges. Key I, or the heart beside the face. In the missions too
+- A newborn lies in a cradle before the home and is a child after the night
+- In multiplayer, three pictures to answer another player's message with one click
+- Restored buildings go dark at night like the others, and their tiles in the build bar keep their colors
+- An option for Quick Play and multiplayer battles to make villagers age slower, very slowly or not at all
+- Rest the mouse on one of the page's gauges for a second and it says what the gauge does, and how things stand with this villager
+- The soldier and the flamethrower man walk with proper steps and are twice as tough, the soldier's shots hit twice as hard, and the flamethrower sounds like fire
+- Bridges sit under the people who cross them, and by day no longer show a second one in the water
+- A left click on the small map jumps to that place at once, also with villagers chosen; the right button sends them there
+
 ## 0.1.0-beta.4 (early beta)
 
 - Hold the left button to keep placing fences, fields, paths and farms

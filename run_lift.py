@@ -113,14 +113,41 @@ PATCHES = [
     (0x004183ED, 'if (TEST_Z', 'if (MEM8(esp + 0x10) > 191 || MEM8(esp + 0x14) > 191) goto L_0041846A; if (TEST_Z'),
     (0x00448F22, 'PUSH32(esp, 0x31u);', 'if (bb_spares(edi, esi)) goto L_004497A6; PUSH32(esp, 0x31u);'),
     (0x004490DF, 'PUSH32(esp, 0x31u);', 'if (bb_spares(esi, edi)) goto L_004497A6; PUSH32(esp, 0x31u);'),
-    (0x00451346, 'sub_00421A80', 'bb_bridge_down'),
+    (0x00451346, 'sub_00421A80', 'bb_bridge_down'), (0x00438524, 'sub_0043F310', 'bb_mirror'),
+    (0x004434F4, 'SET_LO8(eax, LO8(eax) + 1);', 'if (!bb_ages(esi)) goto L_00443528; SET_LO8(eax, LO8(eax) + 1);'),
     (0x0044B8D5, 'MEM8(esi + 0xF5) = ', 'bb_tower_shot(esi, edi); MEM8(esi + 0xF5) = '),
     (0x004034FE, '/* test eax, 0x00020800u */', 'if (bb_edge(MEM8(esp + 0x34), eax)) goto L_00403509; /* test eax, 0x00020800u */'),
     (0x004014E2, '_flag_a = (uint32_t)(LO8(ecx)) << 24;', 'if (bb_drives(MEM32(0x4EEB6C))) goto L_004014E7; _flag_a = (uint32_t)(LO8(ecx)) << 24;'),
+    (0x00448DEB, 'SET_LO8(ecx, MEM8(esi + 0xD4));', 'if (bb_bolt_past(edi, esi)) goto L_004497A6; SET_LO8(ecx, MEM8(esi + 0xD4));'),
+    (0x00444E30, 'LO8(ecx) - 1', 'bb_cradle(LO8(ecx))'),
+    (0x0043A022, 'MEM32(0x602298)', 'bb_turret(edi)'), (0x0043A050, 'MEM32(0x602298)', 'bb_turret(edi)'),
+    # the barracks and its flamethrower men (build.c)
+    (0x00435367, 'MEM8(ebp + 0x129)', 'MEM16(ebp + 0x132) = 0; MEM32(ebp + 0x134) = 0; MEM8(ebp + 0x129)'),
+    (0x00445901, 'ecx = ', 'bb_raised(edi, eax); ecx = '), (0x0043DA85, 'MEM32(edi + 0x58)', 'bb_house_pic(edi)'),
+    # the cabin, the pub and the castle (build.c): how they look, what they are called, who lives or hides there
+    (0x00438545, '_flag_a = ', 'if (bb_lodge_draw(edi)) goto L_0043DE2B; _flag_a = '),
+    (0x0042AF0B, 'MEM8(eax + 0xD4)', 'MEM8(bb_named(eax) + 0xD4)'), (0x0042AF31, 'ecx * 2 + 0x663538', 'bb_name(ecx * 2 + 0x663538)'),
+    (0x00434280, 'MEM8(eax + 0xD4)', 'bb_home(eax)'), (0x0043429A, 'MEM32(eax + 0x20)', 'bb_room(eax)'),
+    (0x0043FFF3, 'MEM8(ecx + 0xD4)', 'bb_arrive(esi, ecx)'), (0x00442DC0, 'MEM8(eax + 0xD4)', 'bb_home(eax)'), (0x0044638F, 'MEM8(eax + 0xD4)', 'bb_home(eax)'),
+    (0x00453B29, 'MEM8(eax + 0xD4)', 'bb_home(eax)'), (0x00453B5D, 'MEM8(eax + 0xD4)', 'bb_home(eax)'),
+    (0x00440417, 'PUSH32(esp, 4)', 'PUSH32(esp, bb_brew(ecx))'), (0x004508AD, 'ebp = ecx;', 'if (bb_safe(ecx)) goto L_004518E8; ebp = ecx;'),
+    (0x0041AAEE, 'PUSH32', 'bb_night(); PUSH32'),
+    (0x00448EEA, 'SET_LO8(eax', 'if (bb_worm()) goto L_004497A6; SET_LO8(eax'),
+    (0x0044121F, '0x96u', 'bb_fee(ecx)'), (0x00441230, 'MEM8(esi', 'bb_trained(esi); MEM8(esi'),
+    (0x0043A575, 'if (', 'if (bb_flame_draw(edi)) goto L_0043C174; if ('),
     (0x0044B66B, 'MEM32(eax + 0x72) = ecx;', 'bb_bolt(eax, ecx);'),
     (0x00439E62, 'SET_LO8(ecx, LO8(eax));', 'SET_LO8(ecx, MEM8(edi + 0xD4) == 71 ? MEM8(edi + 0xE5) >> 5 : LO8(eax));'),
     (0x004036EC, '/* test eax, eax */', 'if (eax && bb_far(MEM8(esp + 0x34))) goto L_0040393F; /* test eax, eax */'),
     (0x00433C95, 'MEM16(ebp)', 'bb_price(ebx, ebp)'),
+    # the easy story (easy.c): costs, for the player's own; then health
+    *[(a, 'MEM16(%s * 2 + 0x6638B8)' % r, 'bb_cost(MEM16(%s * 2 + 0x6638B8), MEM8(0x4843F0))' % r) for a, r in ((0x00405B98, 'esi'), (0x0041A5A5, 'esi'), (0x0041A6B2, 'esi'), (0x0041A830, 'ebx'))],
+    *[(a, 'MEM16(ebx * 2 + 0x6638B8)', 'bb_cost(MEM16(ebx * 2 + 0x6638B8), MEM8(esi + 0x48))') for a in (0x00428FA4, 0x004290F7)],
+    (0x00433CC7, 'MEM16(ebp)', 'bb_cost(MEM16(ebp), MEM8(esp + 0x14))'),
+    (0x00455004, 'MEM32(esp + 0x2C)', 'bb_cost(MEM32(esp + 0x2C), MEM8(esi + 0xF7))'),      # learning a trade
+    *[(a, 'sub_00453EE0', 'bb_heal') for a in (0x00440689, 0x00440E40, 0x00440F96, 0x00441287, 0x004434E3, 0x00443A75, 0x0044CC68, 0x0044DDD4, 0x0044DE7D)],
+    (0x00437F47, 'esi = ecx;', 'bb_plain(ecx); esi = ecx;'), (0x00443938, 'ecx = ', 'bb_plain(esi); ecx = '),
+    (0x00453BE3, 'eax = ', 'bb_plain(esi); eax = '), (0x00453BF9, 'eax = ', 'bb_plain(esi); eax = '),
+    (0x00427E96, 'MEM8(esi + 0xA0)', 'bb_hurt(esi)'),
     (0x0041A577, 'sub_0042FD90', 'bb_icon'), (0x0041A684, 'sub_0042FD90', 'bb_icon'),
     # playing together (net.c)
     (0x0040B3E8, 'sub_004012B0', 'bb_net_mission'), (0x0040B53F, 'sub_0040CD60', 'bb_net_step'),
@@ -149,7 +176,7 @@ PATCHES = [
 ]
 
 
-NET = 'void bb_tower_shot(uint32_t, uint32_t); int bb_spares(uint32_t, uint32_t); void bb_bridge_down(void); void bb_bolt(uint32_t, uint32_t); int bb_drives(uint32_t); void bb_land(void); void bb_land_at(void); int bb_far(uint32_t); int bb_edge(uint32_t, uint32_t); void bb_land_click(void); uint32_t bb_kept(void); uint32_t bb_price(uint32_t, uint32_t); void bb_can_build(void); void bb_build(void); void bb_mark(void); void bb_unmark(void); void bb_first_at(void); void bb_next_at(void); void bb_icon(void); void bb_choose(void); void bb_group_set(void); void bb_group_add(void); void bb_group_stay(void); void bb_group_pick(void); uint32_t bb_talk(uint32_t, uint32_t); uint32_t bb_answer(uint32_t); void bb_net_hover(void); void bb_net_hover1(void); void bb_again(void); void bb_after(void); void bb_build_list(void); void bb_net_mission(void); void bb_net_click(void); void bb_net_step(void); void bb_net_objects(void); void bb_net_ready(void); void bb_net_exec(void); void bb_net_send(void); void bb_net_object(void); void bb_net_order(void); void bb_net_script(void); void bb_net_sound_rand(void); void bb_net_events(void); void bb_net_voice(void); void bb_net_line(void); void bb_net_noise(void); uint32_t bb_me(void); uint32_t bb_my_block(void); uint32_t bb_fog(uint32_t); void bb_computer(void); void bb_target(void); uint32_t bb_team(uint32_t); uint32_t bb_lines_up(void);\n'
+NET = 'uint32_t bb_cost(uint32_t, uint32_t); void bb_plain(uint32_t); void bb_heal(void); uint32_t bb_hurt(uint32_t); void bb_night(void); int bb_lodge_draw(uint32_t); uint32_t bb_named(uint32_t); uint32_t bb_name(uint32_t); uint32_t bb_home(uint32_t); uint32_t bb_room(uint32_t); uint32_t bb_arrive(uint32_t, uint32_t); uint32_t bb_brew(uint32_t); int bb_safe(uint32_t); int bb_worm(void); void bb_raised(uint32_t, uint32_t); uint32_t bb_house_pic(uint32_t); uint32_t bb_fee(uint32_t); void bb_trained(uint32_t); int bb_flame_draw(uint32_t); uint32_t bb_turret(uint32_t); uint32_t bb_cradle(uint32_t); int bb_bolt_past(uint32_t, uint32_t); void bb_tower_shot(uint32_t, uint32_t); int bb_spares(uint32_t, uint32_t); void bb_bridge_down(void); void bb_mirror(void); int bb_ages(uint32_t); void bb_bolt(uint32_t, uint32_t); int bb_drives(uint32_t); void bb_land(void); void bb_land_at(void); int bb_far(uint32_t); int bb_edge(uint32_t, uint32_t); void bb_land_click(void); uint32_t bb_kept(void); uint32_t bb_price(uint32_t, uint32_t); void bb_can_build(void); void bb_build(void); void bb_mark(void); void bb_unmark(void); void bb_first_at(void); void bb_next_at(void); void bb_icon(void); void bb_choose(void); void bb_group_set(void); void bb_group_add(void); void bb_group_stay(void); void bb_group_pick(void); uint32_t bb_talk(uint32_t, uint32_t); uint32_t bb_answer(uint32_t); void bb_net_hover(void); void bb_net_hover1(void); void bb_again(void); void bb_after(void); void bb_build_list(void); void bb_net_mission(void); void bb_net_click(void); void bb_net_step(void); void bb_net_objects(void); void bb_net_ready(void); void bb_net_exec(void); void bb_net_send(void); void bb_net_object(void); void bb_net_order(void); void bb_net_script(void); void bb_net_sound_rand(void); void bb_net_events(void); void bb_net_voice(void); void bb_net_line(void); void bb_net_noise(void); uint32_t bb_me(void); uint32_t bb_my_block(void); uint32_t bb_fog(uint32_t); void bb_computer(void); void bb_target(void); uint32_t bb_team(uint32_t); uint32_t bb_lines_up(void);\n'
 
 
 def patch():
@@ -177,7 +204,7 @@ def patch():
                 'uint32_t bb_panel_side(void); void bb_face_begin(void); void bb_face_end(uint32_t); void bb_face_click(void);\n'
                 'void bb_bar_food(void); void bb_bar_hint(void); void bb_jobs_draw(void); void bb_wheel_hint(void); uint32_t bb_wheel_down(void); void bb_left_up(void); void bb_right_down(void); void bb_right_up(void); void bb_menu_page(void); void bb_menu_pick(void);\n'
                 'extern uint32_t bb_map_w, bb_map_h, bb_map_top, bb_held[6]; uint32_t bb_map_deep(void); uint32_t bb_big(uint32_t); uint32_t bb_small(uint32_t); uint32_t bb_scroll(uint32_t); void bb_map_pass(void); void bb_box_begin(uint32_t);\n') + text[i:]
-        if re.search(r'bb_(bolt|tower_shot|spares|bridge_down|drives|far|edge|land_click|kept|price|can_build|build|mark|unmark|first_at|next_at|icon|choose|computer|target|net_|group_|me|my|fog|team|lines)', text) and NET not in text:
+        if re.search(r'bb_(cost|plain|heal|hurt|night|lodge_draw|name|home|room|arrive|brew|safe|worm|bolt|raised|house_pic|fee|trained|flame_draw|turret|cradle|tower_shot|spares|bridge_down|mirror|ages|drives|far|edge|land_click|kept|price|can_build|build|mark|unmark|first_at|next_at|icon|choose|computer|target|net_|group_|me|my|fog|team|lines)', text) and NET not in text:
             i = text.index('\n', text.rfind('#include')) + 1
             text = text[:i] + NET + text[i:]
         if text != open(f, encoding='utf-8', newline='').read():

@@ -31,6 +31,8 @@
 #define FIRE      143
 #define FIRE_ICON 0x7F
 #define PRICE     25
+#define FEE(p)    (int)bb_cost(PRICE, p)  /* half in an easy story, as the rest */
+#define ASKS(p,t) (int)bb_cost(COST(t), p)
 #define WALL      122
 #define TREBUCHET 166                     /* its site: finished, it is a unit */
 #define BALLISTA  70
@@ -43,11 +45,29 @@
 #define BRIDGE    74
 #define THUMPER   80
 #define TOWER     81
+#define BARRACKS  76                      /* only in the bar: what stands there is a footmans guild with a mark */
+#define GUILD     207
+#define GUILD_SITE 208
 #define ARCH      82
 #define BOMBER    91
 #define BUSHMAN   92
+#define BREEDER   33
+#define WORM      84
+/* The makers' cabin, a building nobody could build. The pub and the castle,
+ * of which only the pictures were left, stand on its ground: same type, another mark. */
+#define LODGE     136
+#define CABIN     137                     /* its site, and its tile in the bar */
+#define PUB       133                     /* only in the bar, as the barracks */
+#define CASTLE    135
 extern int g_net_log;                     /* --net-log */
 
+#define MARK(o)   MEM8((o) + 0x132)       /* a byte the game never uses; cleared when something is made */
+#define SPRAY(o)  MEM8((o) + 0x133)
+#define PREY(o)   MEM16((o) + 0x134)      /* of a villager: the animal to be killed, its number and 1 */
+#define MEAT(o)   MEM16((o) + 0x134)      /* of a village's flag: portions left */
+#define TRIED(o)  MEM8((o) + 0x136)
+enum { MARKED = 0x5A, GUNNER, M_CABIN, M_PUB, M_CASTLE };
+enum { FOOTMAN = 7, FLAME_FEE = 1000, FLAME_HP = 800, BLOW = 20, GUN_FEE = 500, GUN_HP = 400, GUN_FAR = 7, GUN_LOAD = 16, SHOT_SOUND = 0x48438C, BLOW_SOUND = 0x484390 };      /* as flames burn and the wizard's fireball flies */
 static uint32_t obj(uint32_t id) { return MEM32(0x553F90) + 314 * id; }
 static uint32_t id_of(uint32_t o) { return (o - MEM32(0x553F90)) / 314; }
 static int gone(uint32_t o) { return !MEM32(o) || MEM8(o + 0x9D) & 0x10; }
@@ -73,30 +93,66 @@ static int g_buying;
 /* What the makers left out, in the bar's order: walls and the like, weapons,
  * disasters. The tile shows the thing itself: its picture, which one of it,
  * and how far down it stands. */
-enum { SIMPLE = 3, ALL = 7 };
+enum { SIMPLE = 6, ALL = 11, PUB_TILE = 1 };
 static const struct { uint8_t t; const char* name; uint32_t pic; uint8_t frame, down; } k_cut[] = {
-    { WALL, NULL, 0, 0, 0 }, { ARCH, "stone arch", 0x5CF3E8, 0, 48 }, { BRIDGE, "bridge", 0x5D1554, 0, 26 },
+    { WALL, NULL, 0, 0, 0 }, { ARCH, "stone arch", 0x5CF3E8, 0, 48 }, { BRIDGE, "bridge", 0x5D1554, 0, 48 },
+    { CABIN, "cabin", 0x6A9944, 0, 50 }, { PUB, "pub", PUB_TILE, 0, 50 }, { CASTLE, "castle", 0x604674, 0, 50 },
     { TOWER, "stone tower", 0x5E4744, 0, 44 }, { THUMPER, "thumper", 0x63F05C, 0, 40 },
     { TREBUCHET, "trebuchet", 0x5C77B0, 0, 40 }, { ITS_SITE, "ballista", 0x604648, 0, 40 },
-    { BUSHMAN, "walking tree", 0x63F0C0, 0, 50 }, { BOMBER, "bomber", 0x600150, 0, 48 },
+    { BARRACKS, "barracks", 0x5FE3F8, 0, 50 },
+    { BREEDER, "worm egg", 0x5C9550, 0, 42 }, { BUSHMAN, "walking tree", 0x63F0C0, 0, 50 }, { BOMBER, "bomber", 0x600150, 0, 48 },
     { CRATE, "plague crate", 0x6AD1EC, 0, 44 },     /* its green gas makes everybody near it ill, whatever the battle's illness */
     { CLOUD, "cloud of fire", 0x6634D0, 0, 48 }, { BOMBS, "fire bombing", 0x5F6E18, 0, 40 }, { QUAKE, "earthquake", 0x6AFB30, 0, 40 } };
 enum { CUTS = sizeof k_cut / sizeof k_cut[0] };
 static int cut_on(void) { return battle_on() ? battle_set()->cut : 0; }
+static void pic_load(void);
+static void shaded(void);
+static uint32_t pub_pic(void);
+/* What stands under another's type: its tile, the site and the house it is, and the mark that tells them apart. */
+static const struct { uint8_t bar, site, house, mark; uint16_t cost, hp; } k_guise[] = {
+    { BARRACKS, GUILD_SITE, GUILD, MARKED, 4000, 0 }, { CABIN, CABIN, LODGE, M_CABIN, 500, 400 },
+    { PUB, CABIN, LODGE, M_PUB, 1500, 700 }, { CASTLE, CABIN, LODGE, M_CASTLE, 5000, 3000 } };
+enum { GUISES = sizeof k_guise / sizeof k_guise[0] };
+static int guise_of(uint32_t o) {
+    for (int i = 0; i < GUISES; i++) if (MARK(o) == k_guise[i].mark && (MEM8(o + 0xD4) == k_guise[i].site || MEM8(o + 0xD4) == k_guise[i].house)) return i;
+    return -1;
+}
+static int lodge(uint32_t o, int mark) { return MEM8(o + 0xD4) == LODGE && MARK(o) == mark; }
+static void dress(uint32_t o, int i) {
+    MARK(o) = k_guise[i].mark;
+    if (k_guise[i].hp) MEM16(o + 0xA0) = MEM16(o + 0xA2) = MEM16(o + 0xA4) = k_guise[i].hp;
+}
 void build_fire(void) {
     if (MEM32(G_MODE) != 2) return;
+    if (MEM32(0x5D1554)) MEM32(MEM32(0x5D1554) + 0x58) = battle_on() ? 37 : 15;      /* the bridge lies under who walks on it, not beside them */
+    pic_load();                            /* here, where every copy of a battle does it alike */
     COST(FIRE) = 150;
     MEM8(TYPE(FIRE) + 0x38C) = FIRE_ICON;
     MEM8(TYPE(FIRE) + 0x38D) = 1;
-    if (!battle_on()) return;
+    if (!battle_on()) {
+        for (int i = 0; i < GUISES; i++) if (COST(k_guise[i].bar) == k_guise[i].cost) { COST(k_guise[i].bar) = 0; if (k_guise[i].bar != k_guise[i].site) MEM8(TYPE(k_guise[i].bar) + 0x84) = 0; }
+        return;
+    }
+    for (int i = 0; i < GUISES; i++) {
+        if (k_guise[i].bar != k_guise[i].site) memcpy(PTR(TYPE(k_guise[i].bar)), PTR(TYPE(k_guise[i].site)), 914);
+        COST(k_guise[i].bar) = k_guise[i].cost;
+    }
+    COST(BREEDER) = 1500;
+    MEM8(TYPE(BREEDER) + 0x38D) = MEM8(TYPE(THUMPER) + 0x38D);
     for (int i = 0; i < CUTS; i++) if (k_cut[i].name) { strcpy((char*)PTR(TYPE(k_cut[i].t)), k_cut[i].name); MEM8(TYPE(k_cut[i].t) + 0x38C) = (uint8_t)(FIRE_ICON - i); }
     strcpy((char*)PTR(TYPE(BALLISTA)), "ballista");
+    shaded();
     KEEP(BRIDGE) = cut_on() != 0;
     if (cut_on() && MEM32(0x6024C4)) MEM32(MEM32(0x6024C4) + 0x5C) = 1;      /* the walking tree's eyes: the game never draws a picture without see-through parts */
 }
+/* The night falls on a picture that says so (+0x64). Those of what was left out
+ * never did, and shone in the dark. */
+static const uint32_t k_shade[] = { 0x604674, 0x5FE3F8, 0x63F05C, 0x604648, 0x5E4744, 0x602298, 0x6634C8, 0x553E84, 0x5C9508, 0x5C9550, 0x662C64, 0x5F918C, 0x5D1554, 0x63F0C0, 0x600150, 0x6AD1EC, 0x5ECF34 };
+enum { SHADES = sizeof k_shade / sizeof *k_shade };
+static void shaded(void) { if (cut_on()) for (int i = 0; i < SHADES; i++) if (MEM32(k_shade[i])) MEM32(MEM32(k_shade[i]) + 0x64) = 1; }
 /* Some have no square of their own, like the fire: they get one while the
  * player looks for a place. */
-static int bare(uint32_t t) { return t == FIRE || (cut_on() && (t == CRATE || t == BOMBS || t == CLOUD || t == QUAKE || t == BOMBER)); }
+static int bare(uint32_t t) { return t == FIRE || (cut_on() && (t == CRATE || t == BOMBS || t == CLOUD || t == QUAKE || t == BOMBER || t == BREEDER)); }
 static void fire_square(uint32_t t, int on) { MEM32(FOOT(t) + 4 * 60) = (uint32_t)on; if (t == FIRE) MEM32(TYPE(FIRE) + 0x382) = !on; }
 uint32_t bb_price(uint32_t type, uint32_t at) { return type == FIRE && !g_buying ? 0 : MEM16(at); }
 static uint32_t add(uint32_t block, uint32_t n, uint8_t t) {
@@ -113,16 +169,31 @@ void build_list(uint32_t block) {
     if (cut_on() && !quick_all(block)) return;
     for (int i = 0; i < CUTS; i++) if (cut_on() > (i >= ALL) && (i < SIMPLE || i >= ALL || battle_set()->build != B_SIMPLE)) n = add(block, n, k_cut[i].t);
 }
+static uint32_t tile_pic(int i) { return k_cut[i].pic == PUB_TILE ? pub_pic() : MEM32(k_cut[i].pic); }
+static void tile_draw(int what, int x, int y) {
+    uint32_t a[4] = { (uint32_t)x + 30, (uint32_t)y + (what ? k_cut[what].down : 48), what ? k_cut[what].frame : 0, 1 };
+    uint8_t t = what ? k_cut[what].t : 0;
+    uint32_t pic = what ? tile_pic(what) : MEM32(0x663510);
+    if (!pic) return;
+    if (t == CABIN || t == PUB || t == CASTLE || t == BARRACKS) { dd_whole(pic, 0, x + 2, y + 2, 56, 56); return; }
+    if (t == TOWER) a[0] += 38;
+    guest(sub_0042FD90, pic, 4, a);
+    if (t == TOWER) guest(sub_0042FD90, MEM32(0x602298), 4, a);
+}
 void bb_icon(void) {                       /* a tile's picture; the fire has none, so it is shown itself */
     uint32_t what = FIRE_ICON - ARG(2);
     if (what && (what >= CUTS || !k_cut[what].name)) { sub_0042FD90(); return; }
     int x = (int)ARG(0), y = (int)ARG(1);
+    uint32_t pic = what ? tile_pic((int)what) : MEM32(0x663510), top = what && k_cut[what].t == TOWER ? MEM32(0x602298) : 0;
+    uint32_t key = pic + MEM8(0x4842BC) * 0x1000001u;      /* and in whose colors */
     dd_grass(x, y, 60, 60);
-    dd_tile(x, y, 60, 60, 0);
-    uint32_t a[4] = { (uint32_t)x + 30, (uint32_t)y + (what ? k_cut[what].down : 48), what ? k_cut[what].frame : 0, ARG(3) };
-    if (what && k_cut[what].t == TOWER) { a[0] += 38; guest(sub_0042FD90, MEM32(k_cut[what].pic), 4, a); guest(sub_0042FD90, MEM32(0x602298), 4, a); }
-    else guest(sub_0042FD90, MEM32(what ? k_cut[what].pic : 0x663510), 4, a);
-    dd_tile(x, y, 60, 60, 1);
+    if (pic && !dd_kept((int)what, key, x, y)) {
+        int night = dd_day(pic), night2 = 0;
+        if (top) { if (night) MEM32(0x484288) = 1; night2 = dd_day(top); }
+        dd_keep((int)what, key, x, y, tile_draw);
+        dd_day_end(top, night2);
+        dd_day_end(pic, night);
+    }
     RET(0, 4);
 }
 
@@ -133,7 +204,7 @@ static int in(const uint8_t* list, size_t n, uint8_t t) { return memchr(list, t,
 /* What grows and lies about, anybody's: trees, mushrooms, stumps, logs, rocks, crosses, shrubs. */
 static const uint8_t k_wild[] = { 0, 5, 6, 48, 49, 55, 57, 83, 131, 142, 201, 205, 215, 218 };
 /* What a village makes and is one square: walls, wheat, apple trees, traps, fences, young trees, gates, the fire. */
-static const uint8_t k_small[] = { 29, 36, 61, 78, 79, 93, 94, 122, CRATE, BRIDGE, THUMPER, ARCH, BUSHMAN, 129, 130, 134, FIRE, 169, 170, 219, 220 };
+static const uint8_t k_small[] = { 29, 36, 61, 78, 79, 93, 94, 122, CRATE, BRIDGE, THUMPER, ARCH, BUSHMAN, BREEDER, 129, 130, 134, FIRE, 169, 170, 219, 220 };
 /* The stones, wood and hammer of a building begun belong to it (+0x1C), and go with it. */
 static int pile(uint32_t o) { return MEM8(o + 0xD4) >= 114 && MEM8(o + 0xD4) <= 116; }
 static uint32_t whole(uint32_t o) { return pile(o) && MEM32(o + 0x1C) ? MEM32(o + 0x1C) : o; }
@@ -162,15 +233,9 @@ void bb_next_at(void) { uint32_t x = ARG(1), y = ARG(2); sub_00433F10(); g_eax =
 /* Whether p can build t there once what is small is gone: how much of that there is, or -1. */
 /* The game wants all without a door of its own within ten squares of a laid
  * path. Not so a fence, a gate or a field: they go where the marker is. */
-/* The game's bolt flew one way however the ballista stood. */
-void bb_bolt(uint32_t bolt, uint32_t speed) {
-    static const int8_t dx[4] = { 0, -1, 0, 1 }, dy[4] = { 1, 0, -1, 0 };
-    int way = MEM8(bolt + 0xE5) >> 6;
-    MEM32(bolt + 0x6E) = speed * dx[way]; MEM32(bolt + 0x72) = speed * dy[way];
-}
 /* The trebuchet takes the order to go somewhere, which the game has for people only. */
 int bb_drives(uint32_t o) { return battle_on() && MEM8(o + 0xD4) == 104 && MEM8(o + 0xF4) == 15; }
-int bb_far(uint32_t type) { return type == 78 || type == 130 || type == 170 || ((type == 122 || type == ARCH || type == CRATE) && battle_on()); }
+int bb_far(uint32_t type) { return type == 78 || type == 130 || type == 170 || ((type == 122 || type == ARCH || type == CRATE || type == BREEDER) && battle_on()); }
 /* Beside woods, water and rocks lies ground one walks on but does not build on,
  * so a fence never quite closed and the wolves came round its end. Fences and
  * gates stand wherever one can walk. */
@@ -257,26 +322,42 @@ static void take(uint32_t o) {
 }
 static void flush(void) { guest(sub_004347E0, 0x553F90, 0, NULL); }      /* at once, or it would clear the marks of what is built there */
 
+static void at_place(uint32_t o, uint32_t which);
+/* The thumper sets off the earthquake: without one of p's own there is none. */
+static uint32_t thumper_of(uint32_t p) {
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == THUMPER && MEM8(o + 0xF7) == p && !gone(o)) return o;
+    return 0;
+}
 static int build_do(uint32_t p, uint8_t t, int x, int y, uint32_t z) {
+    uint32_t thump = t == QUAKE ? thumper_of(p) : 0;
+    if (t == QUAKE && !thump) return 0;
     g_ordered = 1;
     int n = look_at(p, t, x, y);
     g_ordered = 0;
-    if (n < 0 || GOLD(p) < (int)COST(t) + n * PRICE) return 0;
+    if (n < 0 || GOLD(p) < ASKS(p, t) + n * FEE(p)) return 0;
     if (n) {
         for (uint32_t o = MEM32(0x554F98), next; o; o = next) {
             next = MEM32(o + 4);
             if (covers(t, x, y, MEM8(o + 0xD8), MEM8(o + 0xD9)) && in_way(p, t, o)) take(o);
         }
         flush();
-        pay(p, n * PRICE);
+        pay(p, n * FEE(p));
     }
     uint32_t a[5] = { p, t, (uint32_t)x, (uint32_t)y, z };
+    if (thump) at_place(thump, 0x484330);  /* and one hears it */
     if (t == FIRE) {
         for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (!gone(o) && MEM8(o + 0xD4) == FIRE && MEM8(o + 0xD8) == x && MEM8(o + 0xD9) == y) return 0;
     }
+    int g = GUISES - 1;
+    while (g >= 0 && k_guise[g].bar != t) g--;
+    uint32_t site = g < 0 ? 0 : k_guise[g].site;
+    uint16_t was = COST(site);
+    if (site) a[1] = site, COST(site) = COST(t);
     g_buying = 1;
     guest(sub_0042E4E0, 0, 5, a);
     g_buying = 0;
+    if (site) COST(site) = was;
+    if (site) for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == site && MEM8(o + 0xD8) == x && MEM8(o + 0xD9) == y && !gone(o)) dress(o, g);
     if (t == BRIDGE && cut_on()) { uint32_t b[2] = { (uint32_t)x, (uint32_t)y }; guest(sub_004176A0, 0, 2, b); }      /* one walks on it as on a path */
     return 1;
 }
@@ -298,11 +379,11 @@ static int path_at(uint32_t p, int x, int y) {
 }
 static void clear_do(uint32_t p, int x, int y) {
     uint32_t o = small_at(p, x, y);
-    if (GOLD(p) < PRICE) return;
+    if (GOLD(p) < FEE(p)) return;
     if (o) { take(o); flush(); }
     else if (path_at(p, x, y)) { uint32_t a[2] = { (uint32_t)x, (uint32_t)y }; MEM8(CELL(x, y) + 1) = 0; guest(sub_00418360, 0, 2, a); }
     else return;
-    pay(p, PRICE);
+    pay(p, FEE(p));
 }
 /* Of p's own: a building, finished or not, or what is small. Not the flag, which is the village. */
 static int structure(uint32_t o) {
@@ -335,16 +416,6 @@ static void remove_all(uint32_t p, uint32_t id) {
     for (int i = 0; i < n; i++) if (who[i] < 5000) remove_do(p, obj(who[i]));
     flush();
 }
-/* The ballista is worked by hand, as it was meant to be: it turns a quarter, or
- * shoots what its bolt then meets, and a villager comes to load it again. */
-static void bolt_do(uint32_t p, uint32_t o, int shoot) {
-    if (gone(o) || MEM8(o + 0xD4) != BALLISTA || MEM8(o + 0xF7) != p) return;
-    uint32_t bolt = MEM32(o + 0x10);
-    if (shoot) { if (bolt && !MEM8(o + 0xF2)) MEM8(o + 0xF2) = 0x15; return; }
-    MEM8(o + 0xE5) += 0x40;
-    if (bolt) MEM8(bolt + 0xE5) = MEM8(o + 0xE5);
-    guest(sub_00437EE0, o, 0, NULL);
-}
 /* ---- what was left unfinished ----
  * All of this is in the world: the same on every computer. */
 static uint32_t dice(uint32_t n) { return ask(sub_0046BE20, 0, 0, NULL) % n; }
@@ -352,7 +423,8 @@ static void hurt(uint32_t o, uint32_t damage) { uint32_t a[2] = { damage, 0 }; g
 static void state(uint32_t o, uint32_t s) { guest(sub_00454ED0, o, 1, &s); }
 static void at_place(uint32_t o, uint32_t which) { uint32_t s = MEM32(which); guest(sub_00453AB0, o, 1, &s); }
 static int away(uint32_t a, uint32_t b) { int dx = abs(MEM8(a + 0xD8) - MEM8(b + 0xD8)), dy = abs(MEM8(a + 0xD9) - MEM8(b + 0xD9)); return dx > dy ? dx : dy; }
-static int being(uint32_t o) { return (MEM8(o + 0xD4) == 103 || MEM8(o + 0xD4) == 104) && (int16_t)MEM16(o + 0xA0) > 0; }
+int bb_safe(uint32_t o);
+static int being(uint32_t o) { return (MEM8(o + 0xD4) == 103 || MEM8(o + 0xD4) == 104 || MEM8(o + 0xD4) == WORM) && (int16_t)MEM16(o + 0xA0) > 0 && !bb_safe(o); }
 static int foe(uint32_t a, uint32_t b) { return !gone(b) && battle_team(MEM8(a + 0xF7)) != battle_team(MEM8(b + 0xF7)); }
 static int house(uint32_t o) { return structure(o) && MEM8(o + 0xF7) < 4; }
 static uint32_t nearest(uint32_t o, int far_, int houses) {
@@ -364,9 +436,9 @@ static uint32_t nearest(uint32_t o, int far_, int houses) {
     }
     return best;
 }
-static void around(uint32_t o, int far_, uint32_t people, uint32_t houses, int all) {
+static void around(uint32_t o, int far_, uint32_t people, uint32_t houses) {
     for (uint32_t q = MEM32(0x554F98); q; q = MEM32(q + 4)) {
-        if (q == o || gone(q) || away(o, q) > far_ || (!all && !foe(o, q))) continue;
+        if (q == o || gone(q) || away(o, q) > far_ || !foe(o, q)) continue;
         if (being(q)) hurt(q, people); else if (house(q)) hurt(q, houses);
     }
 }
@@ -379,33 +451,153 @@ static void quake(uint32_t o) {
         if (being(q)) hurt(q, 16 - 2 * d + dice(4)); else if (house(q)) hurt(q, 50 - 5 * d + dice(20));
     }
 }
+/* How far it is to the nearest square that q stands on: a castle's middle is far from its walls. */
+static int gap(uint32_t o, uint32_t q) {
+    int best = away(o, q);
+    uint8_t t = MEM8(q + 0xD4);
+    if (best > 24 || !BIG(t)) return best;
+    for (int v = -5; v < 6; v++) for (int u = -5; u < 6; u++) {
+        if (!MEM32(FOOT(t) + 4 * (uint32_t)((v + 5) * 11 + u + 5))) continue;
+        int dx = abs(MEM8(q + 0xD8) + u - MEM8(o + 0xD8)), dy = abs(MEM8(q + 0xD9) + v - MEM8(o + 0xD9)), d = dx > dy ? dx : dy;
+        if (d < best) best = d;
+    }
+    return best;
+}
 static void boom(uint32_t o) {
     uint32_t a[5] = { MEM8(o + 0xF7), 7, MEM32(o + 0x62), MEM32(o + 0x66), MEM32(o + 0x6A) };
     guest(sub_00433BA0, 0x553F90, 5, a);
     at_place(o, 0x484330);
-    around(o, 2, 250, 250, 1);
+    for (uint32_t q = MEM32(0x554F98); q; q = MEM32(q + 4)) if (q != o && !gone(q) && (being(q) || house(q)) && gap(o, q) <= 2) hurt(q, 250);
     MEM32(0x4846B4) = 10;
+}
+/* The bomber. To the game he was a villager with nothing to do: whenever he
+ * stood still he strolled home, or went to eat. Now he waits where he is, as
+ * the fighters do, and makes for the nearest foe he sees; where he is sent he
+ * goes first. PREY is the square he chose himself, TRIED how often in vain. */
+enum { SIGHT = 12, IN_VAIN = 4 };
+static void bomber(uint32_t o, uint32_t k) {
+    uint32_t best = 0;
+    int far_ = SIGHT;
+    if ((int16_t)MEM16(o + 0xA0) <= 0) return;
+    MEM32(o + 0x9C) |= 0x200000;           /* a fighter: no strolls, no hunger */
+    for (uint32_t q = MEM32(0x554F98); q; q = MEM32(q + 4)) {
+        if (q == o || !foe(o, q) || !(being(q) || house(q))) continue;
+        int d = gap(o, q);
+        if (d <= far_) far_ = d - 1, best = q;
+    }
+    if (best && far_ < 1) { boom(o); if (!gone(o)) hurt(o, 20000); return; }
+    if (k % 16) return;
+    int still = MEM8(o + 0xF1) >= MEM8(o + 0xF0) && !MEM32(o + 0x6E) && !MEM32(o + 0x72), own = PREY(o) && PREY(o) == MEM8(o + 0xDE) * 192 + MEM8(o + 0xDD) + 1;
+    if (!own) { PREY(o) = 0; if (!still) { TRIED(o) = 0; return; } }      /* on his way to where he was sent */
+    if (!best) { PREY(o) = 0; TRIED(o) = 0; return; }
+    if (still && own && TRIED(o) < 255) TRIED(o)++;
+    if (TRIED(o) >= IN_VAIN && k % 256 >= 16) return;      /* no way there: he looks again now and then */
+    uint32_t a[2] = { MEM8(best + 0xD8), MEM8(best + 0xD9) };
+    guest(sub_0043FB50, o, 2, a);
+    PREY(o) = (uint16_t)(MEM8(o + 0xDE) * 192 + MEM8(o + 0xDD) + 1);
 }
 /* --build for several copies at once: 3000 + type for the first village, 4000 + for the
  * second, and the battle's tick for the time, so that all do it in the same step. */
+static void armed(uint32_t who, int fire);
+static void train_do(uint32_t p, uint32_t o);
+uint32_t bb_brew(uint32_t brewery); static uint32_t house_of(uint32_t p, int mark); static void shelter_do(uint32_t p, uint32_t castle); static int guests(uint32_t castle); static int women_of(uint32_t home);
+static int butcher(uint32_t p, uint32_t o);
+static int target(uint32_t p, uint32_t o);
+static void kill_do(uint32_t p, uint32_t who, uint32_t beast);
 static void test_step(uint32_t ticks) {
     static const char* all;                /* test_build goes on along its own */
     int t, x, y; uint32_t at, kind = 2;
     if (!all) all = g_test_build;
     for (const char* s = all; s && sscanf(s, "%d,%d,%d@%u", &t, &x, &y, &at) == 4; s = strchr(s, '/') ? strchr(s, '/') + 1 : NULL) {
-        if (t < 3000 || t >= 5000 || at != ticks) continue;
+        static int once;
+        if (t == 6000 && ticks >= at && !once) {     /* a woman of the first village who has a home is expecting */
+            for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && MEM8(o + 0xF4) == 2 && !MEM8(o + 0xF7)) { if (MEM32(o + 0x28)) { MEM8(o + 0x108) = 10; once = 1; if (g_net_log) fprintf(stderr, "[test] tick %u: expecting\n", ticks); break; } }
+        }
+        if (t == 7006 && ticks >= at && ticks % 64 == 0) for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && !MEM8(o + 0xF7)) MEM8(o + 0x100) = MEM8(o + 0x101) = 0x80;      /* fed */
+        if (at != ticks) continue;
+        if (t == 7000) {                   /* the first village's first man goes to be trained */
+            uint32_t who = 0, house = 0;
+            for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (!MEM8(o + 0xF7) && !gone(o)) { if (MEM8(o + 0xD4) == 103 && MEM8(o + 0xF4) == 1 && !who) who = o; if (MEM8(o + 0xD4) == GUILD) house = o; }
+            uint32_t a[2] = { 2, house };
+            if (who && house) guest(sub_0043F740, who, 2, a);
+            fprintf(stderr, "[test] %x to %x\n", who, house);
+            continue;
+        }
+        if (t == 7002) {
+            uint32_t who = 0, beast = 0;
+            for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) { if (!who && butcher(0, o) && MEM8(o + 0xF4) == (uint32_t)y) who = o; if (!beast && target(0, o) && MEM8(o + 0xD4) == (uint32_t)x && MEM8(o + 0xD8) > 50 && MEM8(o + 0xD8) < 75 && MEM8(o + 0xD9) > 115) beast = o; }
+            if (who && beast) kill_do(0, who, beast);
+            fprintf(stderr, "[test] %x kills %x\n", who, beast);
+            continue;
+        }
+        if (t == 7003) {                   /* the first village's first x people to its castle, or all out */
+            uint32_t b = BLOCK(0), c = house_of(0, M_CASTLE);
+            int n = 0;
+            for (uint32_t o = MEM32(0x554F98); o && n < x; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && !MEM8(o + 0xF7) && !gone(o)) MEM32(b + 0x452 + 4 * (uint32_t)n++) = id_of(o);
+            MEM8(b + 0x451) = (uint8_t)n;
+            if (c) shelter_do(0, c);
+            for (int i = 0; i < n; i++) { uint32_t w = obj(MEM32(b + 0x452 + 4 * (uint32_t)i)); fprintf(stderr, "[test] sent %u kind %u at %u,%u: task %u steps %u of %u\n", id_of(w), MEM8(w + 0xF4), MEM8(w + 0xD8), MEM8(w + 0xD9), MEM8(w + 0xF6), MEM8(w + 0xF1), MEM8(w + 0xF0)); }
+            MEM8(b + 0x451) = 0;
+            continue;
+        }
+        if (t == 7007) {                   /* the first village's bombers and fighters are sent there, as by a click on the map of the land */
+            uint32_t b = BLOCK(0), a[2] = { (uint32_t)x, (uint32_t)y };
+            int n = 0;
+            for (uint32_t o = MEM32(0x554F98); o && n < 32; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && !MEM8(o + 0xF7) && !gone(o) && (MEM8(o + 0xF4) == 17 || MEM8(o + 0xF4) == FOOTMAN)) MEM32(b + 0x452 + 4 * (uint32_t)n++) = id_of(o);
+            MEM8(b + 0x451) = (uint8_t)n;
+            guest(sub_0042DA00, b, 2, a);
+            fprintf(stderr, "[test] tick %u: %d sent to %d,%d\n", ticks, n, x, y);
+            continue;
+        }
+        if (t == 7005) { for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 54 && !MEM8(o + 0xF7)) fprintf(stderr, "[test] a load of ale: %u\n", bb_brew(o)); continue; }
+        if (t == 7004) { uint32_t c = house_of(0, M_CASTLE); if (c) take(c); continue; }
+        if (t == 7001) { for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == GUILD) train_do(0, o); continue; }
+        if (t >= 9000) { int done = build_do(0, (uint8_t)(t - 9000), x, y, (uint32_t)MEM8(CELL(x, y) + 5) * 2); fprintf(stderr, "[test] ordered %d: %d, why %u, gold %d\n", t - 9000, done, WHY, GOLD(0)); continue; }
+        int marked = t >= 8000;
+        if (marked) t = t % 1000 + 3000, kind = 7;
+        if (t < 3000 || t >= 5000) { kind = 2; continue; }
         uint32_t a[5] = { (uint32_t)t / 1000 - 3, (uint32_t)t % 1000, (uint32_t)x << 16 | 0x8000, (uint32_t)y << 16 | 0x8000, (uint32_t)MEM8(CELL(x, y) + 5) << 16 }, o = ask(sub_00433BA0, 0x553F90, 5, a);
         if (a[1] == 103) guest(sub_00437F30, o, 1, &kind);
+        if (marked && a[1] == LODGE) dress(o, x % 3 + 1);
+        else if (marked) { MARK(o) = MARKED; if (a[1] == 103) armed(o, x & 1); }
+        kind = 2;
         if (g_net_log) fprintf(stderr, "[test] tick %u: %d at %d,%d\n", ticks, t, x, y);
     }
 }
+enum { SHELTERED = 0xFE };
+static void hunt(uint32_t who, uint32_t k); static void dinner(uint32_t o);
+static void sheltered(uint32_t o, uint32_t k); static void lodgers(uint32_t o); static void breeder(uint32_t o, uint32_t k); static void worm(uint32_t o, uint32_t k);
+static void ballista(uint32_t o); static void flame(uint32_t o); static int flamer(uint32_t o); static int toward(uint32_t o, uint32_t q, int ways);
 void build_step(uint32_t ticks) {
     test_step(ticks);
+    if (g_net_log && g_test_build) { static uint8_t was[2]; for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 2 && MEM8(o + 0xF7) < 2 && was[MEM8(o + 0xF7)] != MEM8(o + 0xF9)) fprintf(stderr, "[test] tick %u: hut of %u shows %u\n", ticks, MEM8(o + 0xF7), was[MEM8(o + 0xF7)] = MEM8(o + 0xF9)); }
+    if (g_net_log && g_test_build && ticks % 32 == 0) for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && !MEM8(o + 0xF7) && (MEM8(o + 0xF4) == 17 || MEM8(o + 0xF4) == FOOTMAN))
+        fprintf(stderr, "[test] tick %u at %u: walker %u kind %u at %u,%u to %u,%u step %u of %u state %u task %u may %u flags %x\n", ticks, MEM32(0x484764) % 1440, id_of(o), MEM8(o + 0xF4), MEM8(o + 0xD8), MEM8(o + 0xD9), MEM8(o + 0xDD), MEM8(o + 0xDE), MEM8(o + 0xF1), MEM8(o + 0xF0), MEM8(o + 0xF2), MEM8(o + 0xF6), MEM8(o + 0xD5), MEM32(o + 0x9C));
+    if (g_net_log && g_test_build && ticks % 200 == 0) {
+        for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) {
+            if (guise_of(o) >= 0 && !gone(o)) fprintf(stderr, "[test] tick %u: %s of %u at %u,%u type %u hp %u, women %d guests %d\n", ticks, (char*)PTR(TYPE(k_guise[guise_of(o)].bar)), MEM8(o + 0xF7), MEM8(o + 0xD8), MEM8(o + 0xD9), MEM8(o + 0xD4), MEM16(o + 0xA0), women_of(o), guests(o));
+            if ((MEM8(o + 0xD4) == BREEDER || MEM8(o + 0xD4) == WORM) && !gone(o)) fprintf(stderr, "[test] tick %u: %s at %u,%u state %u\n", ticks, MEM8(o + 0xD4) == WORM ? "worm" : "egg", MEM8(o + 0xD8), MEM8(o + 0xD9), MEM8(o + 0xF2));
+        }
+        int n = 0, kids = 0, happy = 0, law = 0, years = 0; for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && !MEM8(o + 0xF7) && !gone(o)) n++, kids += MEM8(o + 0xF4) == 13 || MEM8(o + 0xF4) == 14, happy += MEM8(o + 0x111), law += MEM8(o + 0x10D), years += MEM8(o + 0xF4) != 13 && MEM8(o + 0xF4) != 14 ? MEM8(o + 0xCE) : 0;
+        fprintf(stderr, "[test] tick %u: %d people, %d children, happy %d, law %d, grown-ups %d years\n", ticks, n, kids, n ? happy / n : 0, n ? law / n : 0, n > kids ? years / (n - kids) : 0);
+    }
     if (!cut_on()) return;
     for (uint32_t o = MEM32(0x554F98), next; o; o = next) {
         uint32_t t = MEM8(o + 0xD4), q, k = ticks + id_of(o);
         next = MEM32(o + 4);
-        if (gone(o) || (t != BOMBS && t != QUAKE && t != TOWER && t != THUMPER && t != BUSHMAN && (t != 103 || MEM8(o + 0xF4) != 17))) continue;
+        if (t == 103 && !gone(o)) {
+            if (TRIED(o) == SHELTERED) sheltered(o, k);
+            else if (PREY(o) && MEM8(o + 0xF4) != 17) hunt(o, k);
+            if (k % 256 == 0) lodgers(o);
+            if (k % 64 == 0 && MEM8(o + 0xF7) < 4 && (int16_t)MEM16(o + 0xA0) > 0) dinner(o);
+        }
+        if ((t == LODGE || t == CABIN || t == GUILD) && !gone(o)) {      /* its own picture says how much is drawn anew */
+            uint32_t pic = MARK(o) == M_PUB ? pub_pic() : MARK(o) == M_CASTLE ? MEM32(0x604674) : t == GUILD && MARK(o) == MARKED ? MEM32(0x5FE3F8) : 0;
+            if (pic) MEM32(o + 0x58) = pic;
+        }
+        if (!gone(o) && t == BREEDER) { breeder(o, k); continue; }
+        if (!gone(o) && t == WORM) { worm(o, k); continue; }
+        if (gone(o) || (t != BOMBS && t != QUAKE && t != TOWER && t != THUMPER && t != BUSHMAN && t != BALLISTA && (t != 103 || (MEM8(o + 0xF4) != 17 && !flamer(o))))) continue;
         if (t == BOMBS) take(o);           /* its bombs are on their way; it stayed for good */
         else if (t == QUAKE) {             /* never ended, and hurt nobody */
             if (++MEM8(o + 0xF5) % 12 == 0) quake(o);
@@ -414,8 +606,10 @@ void build_step(uint32_t ticks) {
         else if (t == TOWER) {             /* turns and shoots by itself, but nobody told it at whom */
             if (k % 6 == 0 && !MEM8(o + 0xF5) && !MEM8(o + 0xF2) && (q = nearest(o, 9, 0)) != 0) { MEM8(o + 0xE3) = MEM8(q + 0xD8); MEM8(o + 0xE4) = MEM8(q + 0xD9); }
         }
+        else if (t == BALLISTA) ballista(o);
+        else if (t == 103 && MEM8(o + 0xF4) == FOOTMAN) flame(o);
         else if (t == THUMPER) {           /* only moved */
-            if (k % 48 == 0 && nearest(o, 4, 1)) { around(o, 4, 30, 30, 0); at_place(o, 0x484330); MEM32(0x4846B4) = 4; }
+            if (k % 48 == 0 && nearest(o, 4, 1)) { around(o, 4, 30, 30); at_place(o, 0x484330); MEM32(0x4846B4) = 4; }
         }
         else if (t == BUSHMAN) {           /* could walk and eat, but had nowhere to go */
             if (!MEM32(o + 0x8A)) MEM32(o + 0x8A) = 0x900;
@@ -435,9 +629,271 @@ void build_step(uint32_t ticks) {
             }
             else if (idle && MEM8(o + 0xF2) == 0x2E) state(o, 0x2F);
         }
-        else if ((q = nearest(o, 1, 1)) != 0) { boom(o); if (!gone(o)) hurt(o, 20000); }
+        else bomber(o, k);
     }
 }
+/* A birth, counted down from 10: from 7 the mother sits by the cradle at her
+ * hut, at 3 the baby is there, at 0 it is a child that walks. The last two went
+ * by in a moment; now the baby stays until a night has passed. */
+uint32_t bb_cradle(uint32_t left) {
+    int night = MEM32(0x484764) % 1440 >= 1120;
+    return left == (night ? 1 : 2) ? left : left - 1;
+}
+/* ---- the barracks ----
+ * Its picture was left over, and so were those of a man with a flamethrower,
+ * eight ways and ten frames each, and of a soldier with a gun. The building is
+ * a footmans guild and they are footmen, marked, so that the game's own rules
+ * for these hold. In the building the byte SPRAY is what it trains. */
+static int flamer(uint32_t o) { return MEM8(o + 0xD4) == 103 && MEM8(o + 0xF4) == FOOTMAN && (MARK(o) == MARKED || MARK(o) == GUNNER); }
+void bb_raised(uint32_t site, uint32_t house) { int i = battle_on() && house ? guise_of(site) : -1; if (i >= 0) dress(house, i), SPRAY(house) = SPRAY(site); }
+uint32_t bb_house_pic(uint32_t o) { return battle_on() && MARK(o) == MARKED && MEM32(0x5FE3F8) ? MEM32(0x5FE3F8) : MEM32(o + 0x58); }
+uint32_t bb_fee(uint32_t house) { return battle_on() && MARK(house) == MARKED ? SPRAY(house) ? FLAME_FEE : GUN_FEE : 150; }
+static void armed(uint32_t who, int fire) {
+    MARK(who) = fire ? MARKED : GUNNER;
+    SPRAY(who) = 0;
+    MEM16(who + 0xA0) = MEM16(who + 0xA2) = MEM16(who + 0xA4) = fire ? FLAME_HP : GUN_HP;
+}
+void bb_trained(uint32_t who) {
+    uint32_t house = MEM32(who + 0x28);
+    if (MEM8(who + 0xF4) != FOOTMAN || !house) return;
+    MARK(who) = 0;
+    if (battle_on() && MARK(house) == MARKED) armed(who, SPRAY(house));
+}
+enum { PICS = 15, SOLDIER = 8, FIRING, PAGE, PUB_PIC, PUB_DOOR, PUB_NIGHT, CABIN_NIGHT };
+static uint32_t g_pic[PICS];
+static const char* const k_pic[PICS] = { "fl_sout.mfb", "fl_sowe.mfb", "fl_west.mfb", "fl_nowe.mfb", "fl_nort.mfb", "fl_noea.mfb", "fl_east.mfb", "fl_soea.mfb", "soldier.mfb", "firing.mfb", "statscre.mfb", "pub.mfb", "pubover.mfb", "ni_pub.mfb", "ni_cabin.mfb" };
+static int pic_is(int i) { return g_pic[i] && !strcmp((const char*)PTR(g_pic[i]), k_pic[i]); }
+static void pic_load(void) {               /* the game never did; it keeps its pictures in a list */
+    static uint32_t none;
+    for (int i = 0; i < PICS; i++) {
+        if (pic_is(i)) continue;
+        g_pic[i] = 0;
+        for (uint32_t p = MEM32(0x4EEBC8 + 0x20EC2); p; p = MEM32(p + 0x2F6)) if (!strcmp((const char*)PTR(p), k_pic[i])) { g_pic[i] = p; break; }
+        if (g_pic[i] || none & 1u << i) continue;
+        uint32_t a[2] = { LINE, 1 };
+        char was[16];
+        memcpy(was, PTR(LINE), 16);
+        strcpy((char*)PTR(LINE), k_pic[i]);
+        g_pic[i] = ask(sub_0042F320, 0x4EEBC8, 2, a);
+        memcpy(PTR(LINE), was, 16);
+        if (!g_pic[i]) none |= 1u << i;
+        if (g_net_log) fprintf(stderr, "[pic] %s: %x\n", k_pic[i], g_pic[i]);
+    }
+}
+/* At nightfall the game goes through a list of its own of the pictures it keeps ready; at dawn it loads whatever was darkened again. */
+void bb_night(void) {
+    if (!cut_on()) return;
+    for (int i = 0; i < SHADES; i++) if (MEM32(k_shade[i])) guest(sub_00430160, MEM32(k_shade[i]), 0, NULL);
+    if (pic_is(SOLDIER)) guest(sub_00430160, g_pic[SOLDIER], 0, NULL);
+}
+static uint32_t pub_pic(void) { return pic_is(PUB_PIC) ? g_pic[PUB_PIC] : 0; }
+enum { FELLING = 11, SWINGS = 6, AT_IT = 0xFF };
+uint32_t build_page(void) { return pic_is(PAGE) ? g_pic[PAGE] : 0; }
+const char* build_soldier(uint32_t o) { return !battle_on() || MEM8(o + 0xF4) != FOOTMAN ? NULL : MARK(o) == GUNNER ? "soldier" : MARK(o) == MARKED ? "flamethrower man" : NULL; }
+int bb_flame_draw(uint32_t o) {
+    if (MEM8(o + 0xF2) == FELLING && TRIED(o) == AT_IT && PREY(o)) {
+        uint32_t pic = MEM32(MEM8(o + 0xF4) == 1 ? 0x604628 : 0x5590E0), n = pic ? MEM32(pic + 0x4C) : 0;
+        if (n) {
+            uint32_t a[4] = { MEM32(o + 0x120), MEM32(o + 0x124), 0xFF, 1 };
+            MEM32(pic + 0x50) = (MEM8(o + 0xF9) >> 2) % n;
+            guest(sub_0042FD90, pic, 4, a);
+            return 1;
+        }
+    }
+    if (!battle_on() || !flamer(o)) return 0;
+    /* Way and step as the game has them for its own footman (0x43AFE9): 0xEA goes from 0 to 11 while they walk. */
+    int way = (MEM8(o + 0xE5) + 0x10) >> 5 & 7, on = SPRAY(o), gun = MARK(o) == GUNNER, step = way * 6 + (MEM8(o + 0xEA) >> 1) % 6;
+    uint32_t pic = gun ? pic_is(SOLDIER) ? g_pic[SOLDIER] : 0 : MEM32(0x5ECF34), a[4] = { MEM32(o + 0x120), MEM32(o + 0x124), 0xFF, 1 };
+    if (on && gun && pic_is(FIRING)) pic = g_pic[FIRING], step = way * 2 + (on > GUN_LOAD - 4);
+    else if (on && !gun && pic_is(way)) pic = g_pic[way], step = (BLOW - on) / 2;
+    if (!pic) return 0;
+    MEM32(pic + 0x50) = (uint32_t)step;
+    guest(sub_0042FD90, pic, 4, a);
+    return 1;
+}
+static void flame(uint32_t o) {
+    uint32_t q;
+    int gun = MARK(o) == GUNNER, near_ = gun ? GUN_FAR : 2;
+    if ((int16_t)MEM16(o + 0xA0) <= 0 || MEM32(o + 0x6E) || MEM32(o + 0x72)) { SPRAY(o) = 0; return; }
+    if (!SPRAY(o)) {
+        if (!(q = nearest(o, near_, 0)) && !(q = nearest(o, near_ + 1, 1))) return;
+        int way = toward(o, q, 8);
+        if (way >= 0) MEM8(o + 0xE5) = (uint8_t)(way * 0x20);
+        SPRAY(o) = gun ? GUN_LOAD : BLOW;
+        at_place(o, gun ? SHOT_SOUND : BLOW_SOUND);
+        if (gun) hurt(q, being(q) ? 28 + dice(24) : 20);
+    }
+    else if (--SPRAY(o) == BLOW / 2 && !gun) {
+        int way = MEM8(o + 0xE5) >> 5;
+        for (uint32_t next, w = MEM32(0x554F98); w; w = next) {
+            next = MEM32(w + 4);
+            if (gone(w) || w == o || !foe(o, w)) continue;
+            int far_ = away(o, w), at = toward(o, w, 8);
+            if (being(w) && far_ <= 2 && (at < 0 || at == way || far_ < 2)) hurt(w, 50 + dice(40));
+            else if (house(w) && far_ <= 3 && (at < 0 || (at - way + 9) % 8 < 3)) hurt(w, 60);
+        }
+    }
+    guest(sub_00437EE0, o, 0, NULL);
+}
+/* What it trains next, by a click on it. */
+static void train_do(uint32_t p, uint32_t o) {
+    if (!cut_on() || gone(o) || MEM8(o + 0xF7) != p || MARK(o) != MARKED || (MEM8(o + 0xD4) != GUILD && MEM8(o + 0xD4) != GUILD_SITE)) return;
+    SPRAY(o) = !SPRAY(o);
+    if (p != LOCAL) return;
+    char s[80];
+    sprintf(s, "Barracks: now trains %s, %d gold each", SPRAY(o) ? "flamethrower men" : "soldiers", SPRAY(o) ? FLAME_FEE : GUN_FEE);
+    line(s);
+}
+/* ---- meat ----
+ * The game can still kill a cow and a chicken, with pictures for a man and a
+ * woman, a sound, and whoever does it eats (states 3 and 4); nothing ever began
+ * it. The pictures of the goods have a steak too. So: an order of its own, and
+ * what is left over feeds the hungry of the village. */
+enum { COW = 110, HEN = 111, JOB_KILL = 99, FROM_COW = 12, FROM_HEN = 3, HUNGRY = 48, FULL_MEAL = 56 };
+static uint32_t flag_at(uint32_t p) {
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 98 && MEM8(o + 0xF7) == p && !gone(o)) return o;
+    return 0;
+}
+int build_meat(uint32_t p) { uint32_t f = cut_on() ? flag_at(p) : 0; return f && MEAT(f) < 1000 ? MEAT(f) : 0; }
+static int prey(uint32_t p, uint32_t o) { uint8_t t = MEM8(o + 0xD4); return (t == COW || t == HEN) && MEM8(o + 0xF7) == p && !gone(o) && (int16_t)MEM16(o + 0xA0) > 0; }
+static int butcher(uint32_t p, uint32_t o) { return MEM8(o + 0xD4) == 103 && (MEM8(o + 0xF4) == 1 || MEM8(o + 0xF4) == 2) && MEM8(o + 0xF7) == p && !gone(o) && (int16_t)MEM16(o + 0xA0) > 0; }
+/* Trees, anybody's; the apple trees of a farm are not among them. The makers
+ * had a man and a woman felling a pine, which is in the picture with them
+ * (state 11): that one goes as they begin. Beside any other tree they swing the
+ * axe of the cow's pictures, and it falls when they are done. */
+static int tree(uint32_t o) { static const uint8_t k[] = { 0, 5, 6, 131 }; return ANY(k, MEM8(o + 0xD4)) && !gone(o); }
+static int target(uint32_t p, uint32_t o) { return prey(p, o) || tree(o); }
+static int busy(uint32_t o) { return MEM8(o + 0xD4) == COW && (MEM8(o + 0xF2) == 0x5A || MEM8(o + 0xF2) == 0x5E); }      /* led, or milked */
+static void go_to(uint32_t who, uint32_t beast) {
+    uint32_t a[2] = { MEM8(beast + 0xD8), MEM8(beast + 0xD9) };
+    guest(sub_0043FB50, who, 2, a);
+    MEM8(who + 0xF6) = JOB_KILL;
+}
+static void kill_do(uint32_t p, uint32_t who, uint32_t beast) {
+    if (!cut_on() || !butcher(p, who) || !target(p, beast)) return;
+    uint32_t a[2] = { JOB_KILL, 0 };
+    guest(sub_0043F740, who, 2, a);        /* leaves what it did */
+    PREY(who) = (uint16_t)(id_of(beast) + 1);
+    TRIED(who) = 0;
+    go_to(who, beast);
+}
+static void hunt(uint32_t who, uint32_t k) {
+    if (g_net_log && g_test_build && k % 32 == 0) fprintf(stderr, "[test] hunter %u at %u,%u prey %u state %u task %u tried %u\n", id_of(who), MEM8(who + 0xD8), MEM8(who + 0xD9), PREY(who), MEM8(who + 0xF2), MEM8(who + 0xF6), TRIED(who));
+    uint32_t beast = PREY(who) <= 5000 ? obj(PREY(who) - 1u) : 0, p = MEM8(who + 0xF7), f;
+    if (TRIED(who) == AT_IT) {             /* felling a tree */
+        if (beast && MEM8(who + 0xF2) == FELLING) return;
+        if (beast && tree(beast) && !MEM8(who + 0xE8) && butcher(p, who)) take(beast);
+        PREY(who) = 0; TRIED(who) = 0;
+        return;
+    }
+    if (!beast || !butcher(p, who) || !target(p, beast) || TRIED(who) > 60) { PREY(who) = 0; return; }
+    if (away(who, beast) <= 1) {
+        int cow = MEM8(beast + 0xD4) == COW;
+        if (busy(beast)) return;
+        MEM8(who + 0xF6) = 0;
+        MEM32(who + 0x6E) = MEM32(who + 0x72) = MEM32(who + 0x7A) = MEM32(who + 0x7E) = 0;
+        MEM8(who + 0xF9) = 0;
+        if (tree(beast)) {
+            MEM8(who + 0xE8) = SWINGS;
+            if (MEM32(beast + 0x58) == MEM32(0x6AD264)) {        /* the pine: they stand where the picture has it */
+                MEM32(who + 0x62) = MEM32(beast + 0x62) + 0x5C00;
+                MEM32(who + 0x66) = MEM32(beast + 0x66);
+                take(beast);
+                PREY(who) = 0;
+            }
+            else TRIED(who) = AT_IT;
+            state(who, FELLING);
+            return;
+        }
+        PREY(who) = 0;
+        take(beast);
+        state(who, cow ? 3 : 4);
+        if ((f = flag_at(p)) != 0) MEAT(f) = (uint16_t)((MEAT(f) < 1000 ? MEAT(f) : 0) + (cow ? FROM_COW : FROM_HEN));
+        return;
+    }
+    if (MEM8(who + 0xF6) != JOB_KILL && MEM8(who + 0xF6)) { PREY(who) = 0; return; }       /* told something else */
+    if (k % 16 == 0) { TRIED(who)++; go_to(who, beast); }
+}
+static void dinner(uint32_t o) {
+    uint32_t f, a = FULL_MEAL;
+    if (MEM8(o + 0x100) >= HUNGRY || !(f = flag_at(MEM8(o + 0xF7))) || !MEAT(f) || MEAT(f) >= 1000) return;
+    MEAT(f)--;
+    guest(sub_00454280, o, 1, &a);
+}
+/* The player's side of it: the button, then a click on the animal. */
+static int g_kill;
+int build_killer(void) {                   /* the one chosen can: there is a button */
+    uint32_t b = BLOCK(LOCAL);
+    if (!cut_on() || !MEM8(b + 0x451) || MEM32(b + 0x452) >= 5000 || !butcher(LOCAL, obj(MEM32(b + 0x452)))) { g_kill = 0; return 0; }
+    return 1;
+}
+int build_kill_on(void) { return build_killer() ? g_kill : 0; }
+int build_kill_over(void) { uint32_t o = MEM32(0x484488); return !o ? 0 : prey(LOCAL, o) ? MEM8(o + 0xD4) == COW ? 1 : 2 : 0; }
+void build_kill_button(int which) {
+    g_kill = g_kill == which ? 0 : which;
+    if (g_kill) line(g_kill == 1 ? "Click one of your cows or chickens to kill it for meat" : "Click a tree to have it cut down");
+}
+int build_kill_click(uint32_t o) {
+    int which = build_kill_on();
+    if (!which) return 0;
+    g_kill = 0;
+    if (!o || !(which == 1 ? prey(LOCAL, o) : tree(o))) { line(which == 1 ? "Only a cow or a chicken of your own" : "That is not a tree"); return 1; }
+    uint32_t who = id_of(obj(MEM32(BLOCK(LOCAL) + 0x452))), beast = id_of(o);
+    uint8_t m[16] = { ORDER_KILL, 0, 12, 0, LOCAL, 0, (uint8_t)who, (uint8_t)(who >> 8), (uint8_t)beast, (uint8_t)(beast >> 8) };
+    if (net_live) net_post(m); else build_order(m);
+    return 1;
+}
+int build_kill_end(void) { int was = g_kill; g_kill = 0; return was; }
+/* The makers' ballista had to be turned, shot and loaded by hand. It does all
+ * of it by itself now: a quarter turn at a time, then the bolt, then the next. */
+enum { B_FAR = 12, B_TURN = 12, B_LOAD = 60, B_EMPTY = 0x19 };
+static int toward(uint32_t o, uint32_t q, int ways) {      /* 0 is down the map's y, and on as the pictures go */
+    static const int8_t dx[8] = { 0, -1, -1, -1, 0, 1, 1, 1 }, dy[8] = { 1, 1, 0, -1, -1, -1, 0, 1 };
+    int x = MEM8(q + 0xD8) - MEM8(o + 0xD8), y = MEM8(q + 0xD9) - MEM8(o + 0xD9), best = -1, most = 0;
+    for (int i = 0; i < 8; i += 8 / ways) {
+        int along = (x * dx[i] + y * dy[i]) * (dx[i] && dy[i] ? 181 : 256);
+        if (along > most) most = along, best = i * ways / 8;
+    }
+    return best;
+}
+static void ballista(uint32_t o) {
+    uint32_t bolt = MEM32(o + 0x10), q;
+    if (MEM8(o + 0xF2) == 0x16) MEM8(o + 0xF2) = B_EMPTY, MEM8(o + 0xF5) = B_LOAD;      /* 0x16 calls a villager */
+    if (MEM8(o + 0xF5)) { MEM8(o + 0xF5)--; return; }
+    if (MEM8(o + 0xF2) == B_EMPTY) {
+        uint32_t a[5] = { MEM8(o + 0xF7), 71, (uint32_t)MEM8(o + 0xD8) << 16 | 0x8000, (uint32_t)MEM8(o + 0xD9) << 16 | 0x8000, MEM32(o + 0x6A) + 0x18000 };
+        MEM32(o + 0x10) = bolt = ask(sub_00433BA0, 0x553F90, 5, a);
+        MEM8(bolt + 0xE5) = MEM8(o + 0xE5);
+        MEM8(o + 0xF2) = 0;
+        guest(sub_00437EE0, o, 0, NULL);
+        return;
+    }
+    if (MEM8(o + 0xF2) || !bolt || !(q = nearest(o, B_FAR, 0))) return;
+    int want = toward(o, q, 4), way = MEM8(o + 0xE5) >> 6;
+    if (want < 0) return;
+    if (want == way) { MEM8(o + 0xF2) = 0x15; return; }
+    MEM8(o + 0xE5) = MEM8(bolt + 0xE5) = (uint8_t)((way + ((want - way + 4) % 4 == 3 ? 3 : 1)) % 4 * 0x40);
+    MEM8(o + 0xF5) = B_TURN;
+    guest(sub_00437EE0, o, 0, NULL);
+}
+/* The game's bolt flew one way however the ballista stood. */
+void bb_bolt(uint32_t bolt, uint32_t speed) {
+    static const int8_t dx[4] = { 0, -1, 0, 1 }, dy[4] = { 1, 0, -1, 0 };
+    int way = MEM8(bolt + 0xE5) >> 6, x = dx[way], y = dy[way], n = 1;
+    uint32_t q = nearest(bolt, B_FAR + 1, 0);
+    if (q && toward(bolt, q, 8) >= 0) {
+        x = (int)(MEM32(q + 0x62) - MEM32(bolt + 0x62)) >> 8; y = (int)(MEM32(q + 0x66) - MEM32(bolt + 0x66)) >> 8;     /* 256 to a square */
+        n = abs(x) > abs(y) ? abs(x) : abs(y);
+        if (!n) n = 1;
+        MEM8(bolt + 0xE5) = (uint8_t)(toward(bolt, q, 8) * 0x20);
+    }
+    MEM32(bolt + 0x6E) = MEM32(bolt + 0x7A) = (uint32_t)((int)speed * x / n);      /* its speed, and the one it eases to */
+    MEM32(bolt + 0x72) = MEM32(bolt + 0x7E) = (uint32_t)((int)speed * y / n);
+}
+/* It shoots over its own side. */
+int bb_bolt_past(uint32_t bolt, uint32_t who) { return battle_on() && (being(who) || house(who)) && !foe(bolt, who); }
+/* The makers drew the turret with its gun in as well: until it aims. */
+uint32_t bb_turret(uint32_t tower) { return MEM32(MEM8(tower + 0xF2) == 0x3B || MEM8(tower + 0xF5) || !battle_on() ? 0x602298 : 0x6634C8); }
 /* The tower's arrow fell short: now it comes down where it was aimed at. */
 void bb_tower_shot(uint32_t tower, uint32_t arrow) {
     enum { FLIGHT = 12 };
@@ -455,14 +911,217 @@ void bb_bridge_down(void) {
     bridge_off((int)MEM8(g_esp + 4), (int)MEM8(g_esp + 8));
     RET(0, 4);
 }
+/* Does this birthday count? (0x4434F4) By the battle's option every one, half of
+ * them, a quarter or none, by the time and who it is: the same on every copy. Children grow
+ * up as ever, and a fighter's year is taken back by the game itself. */
+int bb_ages(uint32_t o) {
+    static const uint8_t every[] = { 1, 2, 4, 0 };
+    int n = battle_on() ? every[battle_set()->age & 3] : easy_for(MEM8(o + 0xF7)) ? 2 : 1;      /* the easy story: half as fast */
+    if (n == 1 || MEM8(o + 0xCE) < 12 || MEM8(o + 0xF4) == 13 || MEM8(o + 0xF4) == 14 || MEM32(o + 0x9C) & 0x200000) return 1;
+    if (!n) return 0;
+    uint32_t a = MEM32(0x484764) * 0x9E3779B1u + id_of(o) * 0x85EBCA6Bu;
+    a = (a ^ a >> 15) * 0x2C1B3C6Du;
+    return (a >> 16) % (uint32_t)n == 0;
+}
+/* By day all beside water is mirrored in it (0x438524). Of a bridge that made a
+ * second one, on the squares where one walks. */
+void bb_mirror(void) {
+    if (MEM8(g_ecx + 0xD4) != BRIDGE || !battle_on()) { sub_0043F310(); return; }
+    RET(0, 0);
+}
+/* ---- the cabin, the pub and the castle ---- */
+static int women_of(uint32_t home) {
+    int n = 0;
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && MEM32(o + 0x1C) == home && !gone(o) && MEM8(0x5E5EFFu + 292u * MEM8(o + 0xF4)) == 2) n++;
+    return n;
+}
+/* A home is a hut, or a cabin: the game asks only for the first. */
+uint32_t bb_home(uint32_t o) { return battle_on() && lodge(o, M_CABIN) ? 2 : MEM8(o + 0xD4); }
+/* Who lives there already: a hut has one woman, whom a man joins; a cabin two. */
+uint32_t bb_room(uint32_t home) { return battle_on() && lodge(home, M_CABIN) ? women_of(home) >= 2 : MEM32(home + 0x20); }
+static uint32_t house_of(uint32_t p, int mark) {
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (lodge(o, mark) && MEM8(o + 0xF7) == p && !gone(o)) return o;
+    return 0;
+}
+/* What a brewer brings to the brewery: twice as much in a village with a pub. */
+uint32_t bb_brew(uint32_t brewery) { return cut_on() && house_of(MEM8(brewery + 0xF7), M_PUB) ? 8 : 4; }
+/* Every 256 steps, as often as the game reckons how they are. */
+static void lodgers(uint32_t o) {
+    uint32_t p = MEM8(o + 0xF7), home = MEM32(o + 0x1C);
+    if (p > 3 || (int16_t)MEM16(o + 0xA0) <= 0) return;
+    if (house_of(p, M_PUB)) { uint32_t a[2] = { 4, MEM8(o + 0x112) < 0xC8 ? 3 : 0 }; guest(sub_004540A0, o, 2, a); }      /* and how happy they can be */
+    if (home && lodge(home, M_CABIN)) {
+        uint32_t a[2] = { (uint32_t)-3, 0 };
+        guest(sub_00454140, o, 2, a);      /* respect for the law: when it is low they steal and worse */
+        if (!MEM8(o + 0x11E) && !dice(60)) MEM8(o + 0x11E) = 1;
+    }
+}
+/* The castle: whoever is sent there stays in, and nothing happens to them until
+ * it falls or they are called out. The state is one the game leaves alone. */
+enum { JOB_SHELTER = 98, BEDS = 20, AT_EASE = 0x73 };
+int bb_safe(uint32_t o) { return battle_on() && MEM8(o + 0xD4) == 103 && TRIED(o) == SHELTERED && MEM32(o + 0x28) && lodge(MEM32(o + 0x28), M_CASTLE); }
+static int guests(uint32_t castle) {
+    int n = 0;
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && TRIED(o) == SHELTERED && MEM32(o + 0x28) == castle && !gone(o)) n++;
+    return n;
+}
+static void outside(uint32_t who, uint32_t castle) {       /* and away from the door */
+    uint32_t t = TYPE(LODGE), a[2] = { (uint8_t)(MEM8(castle + 0xD8) + MEM8(t + 0x36E) + dice(5) - 2), (uint8_t)(MEM8(castle + 0xD9) + MEM8(t + 0x372) + 2 + dice(3)) };
+    TRIED(who) = 0;
+    state(who, 0);
+    MEM8(who + 0xF6) = 0;
+    guest(sub_0043FB50, who, 2, a);
+}
+uint32_t bb_arrive(uint32_t who, uint32_t at) {
+    if (!battle_on() || !lodge(at, M_CASTLE)) return bb_home(at);
+    if (cut_on() && MEM8(who + 0xF6) == JOB_SHELTER && MEM32(who + 0x28) == at && MEM8(at + 0xF7) == MEM8(who + 0xF7)) {
+        if (guests(at) >= BEDS) { if (MEM8(who + 0xF7) == LOCAL) line("The castle is full: twenty fit in"); outside(who, at); }
+        else {
+            MEM32(who + 0x6E) = MEM32(who + 0x72) = MEM32(who + 0x7A) = MEM32(who + 0x7E) = 0;
+            state(who, AT_EASE);
+            TRIED(who) = SHELTERED;
+        }
+    }
+    return 0;
+}
+static void sheltered(uint32_t o, uint32_t k) {
+    uint32_t castle = MEM32(o + 0x28);
+    if (!castle || gone(castle) || !lodge(castle, M_CASTLE)) { TRIED(o) = 0; if (MEM8(o + 0xF2) == AT_EASE) state(o, 0); return; }
+    if (MEM8(o + 0xF2) != AT_EASE || MEM8(o + 0xF6)) {      /* hunger or boredom would have them walk off */
+        MEM8(o + 0xF6) = 0;
+        MEM8(o + 0xF1) = MEM8(o + 0xF0);
+        MEM32(o + 0x18) = MEM32(o + 0x6E) = MEM32(o + 0x72) = MEM32(o + 0x7A) = MEM32(o + 0x7E) = 0;
+        state(o, AT_EASE);
+    }
+    if (k % 64) return;                    /* it has stores of its own */
+    if (MEM8(o + 0x100) < 0x40) MEM8(o + 0x100) = 0x40;
+    if (MEM8(o + 0x101) < 0x40) MEM8(o + 0x101) = 0x40;
+}
+/* Those p has chosen go in; with nobody chosen all who are inside come out. */
+static void shelter_do(uint32_t p, uint32_t castle) {
+    uint32_t b = BLOCK(p), a[2] = { JOB_SHELTER, 0 }, go[2] = { castle, 1 };
+    if (!cut_on() || gone(castle) || MEM8(castle + 0xF7) != p || !lodge(castle, M_CASTLE)) return;
+    int n = MEM8(b + 0x451) > 32 ? 32 : MEM8(b + 0x451), sent = 0;
+    for (int i = 0; i < n; i++) {
+        uint32_t id = MEM32(b + 0x452 + 4 * (uint32_t)i), who = id < 5000 ? obj(id) : 0;
+        if (!who || MEM8(who + 0xD4) != 103 || MEM8(who + 0xF7) != p || gone(who) || (int16_t)MEM16(who + 0xA0) <= 0 || TRIED(who) == SHELTERED || MEM8(who + 0xF2) == AT_EASE) continue;
+        PREY(who) = 0; TRIED(who) = 0;
+        guest(sub_0043F740, who, 2, a);    /* leaves what it did */
+        MEM8(who + 0xF6) = JOB_SHELTER;
+        guest(sub_0043FD10, who, 2, go);
+        sent++;
+    }
+    if (sent) return;
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && TRIED(o) == SHELTERED && MEM32(o + 0x28) == castle && !gone(o)) outside(o, castle), sent++;
+    if (p == LOCAL) { char s[60]; sprintf(s, sent ? "%d come%s out of the castle" : "Nobody is in the castle: choose villagers, then click it", sent, sent == 1 ? "s" : ""); line(s); }
+}
+int build_guests(uint32_t o) { return cut_on() && lodge(o, M_CASTLE) ? guests(o) : -1; }
+/* The names under the pointer: the type's, which is another's for these. */
+static uint32_t g_named;
+uint32_t bb_named(uint32_t o) { return g_named = o; }
+uint32_t bb_name(uint32_t name) { int i = battle_on() && g_named ? guise_of(g_named) : -1; return i < 0 ? name : TYPE(k_guise[i].bar); }
+/* The game draws the cabin's type plainly and its site not at all. Also: which
+ * of its pictures a worm shows. 1: that was all. */
+int bb_lodge_draw(uint32_t o) {
+    uint32_t t = MEM8(o + 0xD4), a[4] = { MEM32(o + 0x120), MEM32(o + 0x124), 0, 1 };
+    if (!battle_on()) return 0;
+    if (t == WORM && MEM32(0x5C9508)) { static const uint8_t look_[4] = { 1, 2, 4, 3 }; MEM32(MEM32(0x5C9508) + 0x50) = look_[MEM8(o + 0xE5) >> 6]; return 0; }
+    if (t == BREEDER && MEM8(o + 0xF2) == 0x19 && MEM32(0x553E84)) {      /* it climbs out: three pictures, then six for each way */
+        uint32_t i = MEM8(o + 0xF9) / 3;
+        a[2] = i < 3 ? i : i > 8 ? 27 : i + 6u * (MEM8(o + 0xE5) >> 6);
+        guest(sub_0042FD90, MEM32(0x553E84), 4, a);
+        return 1;
+    }
+    if (t != LODGE && t != CABIN) return 0;
+    int m = MARK(o), pub = m == M_PUB, castle = m == M_CASTLE, hurt_ = !castle && MEM16(o + 0xA0) * 2 < MEM16(o + 0xA2);
+    uint32_t pic = pub ? pub_pic() : MEM32(castle ? 0x604674 : 0x6A9944);
+    if (!pic) return 0;
+    if (t == CABIN) {
+        if (MEM8(o + 0xF2) != 0x43) return 0;
+        a[2] = castle ? 1 : 2;
+        guest(sub_0042FD90, pic, 4, a);
+        return 1;
+    }
+    a[2] = (uint32_t)hurt_;
+    guest(sub_0042FD90, pic, 4, a);
+    if (castle) return 1;
+    if (MEM32(0x484288)) { int i = pub ? PUB_NIGHT : CABIN_NIGHT; a[2] = 0; if (pic_is(i)) guest(sub_0042FD90, g_pic[i], 4, a); }
+    else if (MEM32(o + 0x9C) & 0x20000) {
+        a[2] = (uint32_t)(pub ? 2 * hurt_ : hurt_);
+        pic = pub ? pic_is(PUB_DOOR) ? g_pic[PUB_DOOR] : 0 : MEM32(0x5F90FC);
+        if (pic) guest(sub_0042FD90, pic, 4, a);
+    }
+    if (m == M_CABIN && MEM8(o + 0xF9) && MEM32(0x5C778C)) {      /* the cradle beside it */
+        a[0] -= 0x91; a[2] = MEM8(o + 0xF9) - 1u;
+        guest(sub_0042FD90, MEM32(0x5C778C), 4, a);
+    }
+    return 1;
+}
+/* ---- the egg and its worms ----
+ * All there, and nothing laid the egg: it cracks, and out of the broken shell a
+ * worm climbs, four ways, and digs itself in. The worm goes a square at a time,
+ * dirt heaped up behind it, and turns where something stands. In the makers'
+ * version a zombie came out in the end, and the worm killed whoever it touched,
+ * its own side too. Here it looks for the enemy, and bites three times. */
+enum { CRACK = 34, W_REST = 0x1A, W_CLIMB = 0x19, W_EVERY = 400, W_MOST = 3, W_LIFE = 110, W_FAR = 60, W_BITES = 3, W_STEPS = 27 };
+static const int8_t k_wx[4] = { 0, -1, 0, 1 }, k_wy[4] = { 1, 0, -1, 0 };
+static int solid(uint32_t o, int way) { int x = MEM8(o + 0xD8) + k_wx[way], y = MEM8(o + 0xD9) + k_wy[way]; return x < 3 || y < 3 || x > 188 || y > 188 || MEM8(CELL(x, y) + 6); }
+static void breeder(uint32_t o, uint32_t k) {
+    uint32_t q;
+    int n = 0;
+    MEM8(o + 0xF5) = 2;                    /* the game's own turn does not come */
+    if (MARK(o) != MARKED) { MARK(o) = MARKED; SPRAY(o) = 0; MEM16(o + 0xA0) = MEM16(o + 0xA2) = MEM16(o + 0xA4) = 200; }
+    if (SPRAY(o) < CRACK) {                /* the egg */
+        MEM8(o + 0xF2) = 0;
+        MEM8(o + 0xF9) = (uint8_t)(SPRAY(o) < 4 ? 0 : SPRAY(o) - 4);
+        if (k % 8 == 0) { SPRAY(o)++; guest(sub_00437EE0, o, 0, NULL); }
+        return;
+    }
+    if (SPRAY(o) == CRACK) {
+        MEM8(o + 0xF2) = W_REST;
+        if (k % W_EVERY || !(q = nearest(o, W_FAR, 0))) return;
+        for (uint32_t w = MEM32(0x554F98); w; w = MEM32(w + 4)) if (MEM8(w + 0xD4) == WORM && MEM8(w + 0xF7) == MEM8(o + 0xF7) && !gone(w)) n++;
+        if (n >= W_MOST) return;
+        int way = toward(o, q, 4);
+        for (n = 0; n < 4 && (way < 0 || solid(o, way)); n++) way = (way + 1) & 3;
+        if (n == 4) return;
+        MEM8(o + 0xE5) = (uint8_t)(way * 0x40);
+        MEM8(o + 0xF9) = 0;
+        SPRAY(o)++;
+    }
+    MEM8(o + 0xF2) = W_CLIMB;
+    guest(sub_00437EE0, o, 0, NULL);
+    if (k % 2 || ++MEM8(o + 0xF9) < W_STEPS) return;
+    int way = MEM8(o + 0xE5) >> 6;
+    uint32_t a[5] = { MEM8(o + 0xF7), WORM, MEM32(o + 0x62) + (uint32_t)(k_wx[way] * 0x10000), MEM32(o + 0x66) + (uint32_t)(k_wy[way] * 0x10000), MEM32(o + 0x6A) };
+    uint32_t w = ask(sub_00433BA0, 0x553F90, 5, a);
+    if (w) MEM8(w + 0xE5) = MEM8(o + 0xE5), MEM8(w + 0xE9) = W_LIFE;
+    SPRAY(o) = CRACK;
+    MEM8(o + 0xF2) = W_REST;
+}
+static void worm(uint32_t o, uint32_t k) {
+    (void)k;
+    if (MEM8(o + 0xF5)) return;            /* it goes on when this is 0 */
+    uint32_t q = nearest(o, W_FAR + 20, 0);
+    if (q && away(o, q) <= 1) {
+        hurt(q, 60 + dice(40));
+        if (g_net_log && g_test_build) fprintf(stderr, "[test] worm %u at %u,%u bites %u of %u, kind %u: %d left\n", id_of(o), MEM8(o + 0xD8), MEM8(o + 0xD9), id_of(q), MEM8(q + 0xF7), MEM8(q + 0xF4), (int16_t)MEM16(q + 0xA0));
+        if (++SPRAY(o) >= W_BITES) { take(o); return; }
+    }
+    int way = q && dice(4) ? toward(o, q, 4) : -1;
+    if (way >= 0 && !solid(o, way)) MEM8(o + 0xE5) = (uint8_t)(way * 0x40);
+    if (solid(o, 0) && solid(o, 1) && solid(o, 2) && solid(o, 3)) take(o);      /* the game would look for a way for ever */
+}
+int bb_worm(void) { return battle_on(); }  /* its touch is not death */
 /* m as the game's orders are: +4 the player, from +5 on what it is about. */
 int build_order_ok(const uint8_t* m) {
     uint32_t id;
     switch (m[0]) {
     case ORDER_BUILD: return m[5] < 232 && COST(m[5]) && m[6] < 192 && m[7] < 192;
     case ORDER_CLEAR: return m[5] < 192 && m[6] < 192;
-    case ORDER_BOLT: memcpy(&id, m + 6, 4); return id < 5000 && m[5] < 2;
     case ORDER_REMOVE: memcpy(&id, m + 6, 4); return id < 5000 || id == 0xFFFFFFFFu;
+    case ORDER_TRAIN: case ORDER_SHELTER: memcpy(&id, m + 6, 4); return id < 5000;
+    case ORDER_KILL: return (m[6] | m[7] << 8) < 5000 && (m[8] | m[9] << 8) < 5000;
     }
     return 0;
 }
@@ -471,7 +1130,9 @@ void build_order(const uint8_t* m) {
     if (!build_order_ok(m) || m[4] > 3) return;
     if (m[0] == ORDER_BUILD) build_do(m[4], m[5], m[6], m[7], m[8]);
     else if (m[0] == ORDER_CLEAR) clear_do(m[4], m[5], m[6]);
-    else if (m[0] == ORDER_BOLT) { memcpy(&id, m + 6, 4); bolt_do(m[4], obj(id), m[5]); }
+    else if (m[0] == ORDER_KILL) kill_do(m[4], obj(m[6] | (uint32_t)m[7] << 8), obj(m[8] | (uint32_t)m[9] << 8));
+    else if (m[0] == ORDER_TRAIN) { memcpy(&id, m + 6, 4); train_do(m[4], obj(id)); }
+    else if (m[0] == ORDER_SHELTER) { memcpy(&id, m + 6, 4); shelter_do(m[4], obj(id)); }
     else { memcpy(&id, m + 6, 4); remove_all(m[4], id); }
     if (g_net_log) fprintf(stderr, "[build] %u of %u: %u %u %u, gold %d\n", m[0], m[4], m[5], m[6], m[7], GOLD(m[4]));
 }
@@ -500,13 +1161,14 @@ void bb_can_build(void) {
     if (g_net_log) fprintf(stderr, "[can] %u at %u,%u: %u, why %u\n", t, x, y, g_eax, WHY);
     if (MEM8(0x4843E8)) return;
     if (KEEP(t) || t == 119) { g_hold = t; g_hx = (int)x; g_hy = (int)y; g_extra = 0; }
+    if (t == QUAKE && cut_on() && !thumper_of(p)) { g_eax = 0; WHY = 9; strcpy((char*)PTR(LINE), "Only a thumper sets off an earthquake: build one first"); return; }
     if (strike(t) && other_rule(t, (int)x, (int)y) == 1 && !(MEM32(CELL(x, y) + 8) & 0x1800)) { g_eax = 0; WHY = 9; strcpy((char*)PTR(LINE), "Nobody has seen that land yet"); return; }
-    if (g_eax || GOLD(p) < (int)COST(t)) return;
+    if (g_eax || GOLD(p) < ASKS(p, t)) return;
     if (other_rule(t, (int)x, (int)y) == 0) { WHY = 9; strcpy((char*)PTR(LINE), t == BRIDGE ? "A bridge goes over water, from the shore on" : "Too near the edge of the land"); return; }
     uint32_t why = WHY;
     int n = look_at(p, t, (int)x, (int)y);
     if (n < 0) { WHY = why; return; }
-    if (GOLD(p) < (int)COST(t) + n * PRICE) { WHY = 9; sprintf((char*)PTR(LINE), "Clearing this costs %d more", n * PRICE); return; }
+    if (GOLD(p) < ASKS(p, t) + n * FEE(p)) { WHY = 9; sprintf((char*)PTR(LINE), "Clearing this costs %d more", n * FEE(p)); return; }
     g_clear = n;
     g_eax = 1;
 }
@@ -514,7 +1176,7 @@ void bb_can_build(void) {
 void bb_build(void) {
     if (MEM8(0x4843E8)) { sub_0042E4E0(); return; }
     post(ORDER_BUILD, (uint8_t)ARG(1), (uint8_t)ARG(2), (uint8_t)ARG(3), (uint8_t)ARG(4));
-    if (g_clear) { char s[60]; sprintf(s, "Cleared for %d gold", g_clear * PRICE); line(s); }
+    if (g_clear) { char s[60]; sprintf(s, "Cleared for %d gold", g_clear * FEE(LOCAL)); line(s); }
     g_clear = 0;
     RET(0, 0);
 }
@@ -522,7 +1184,7 @@ static int hold_at(int x, int y) {         /* 0: out of money */
     uint32_t p = LOCAL;
     int n = look_at(p, g_hold, x, y);
     if (n < 0) return 1;
-    if (GOLD(p) < (int)COST(g_hold) + n * PRICE) { sound(0x4842E0); line(MEM32(0x603934) ? (const char*)PTR(MEM32(0x603934)) : ""); return 0; }
+    if (GOLD(p) < ASKS(p, g_hold) + n * FEE(p)) { sound(0x4842E0); line(MEM32(0x603934) ? (const char*)PTR(MEM32(0x603934)) : ""); return 0; }
     post(ORDER_BUILD, g_hold, (uint8_t)x, (uint8_t)y, (uint8_t)(MEM8(CELL(x, y) + 5) * 2));
     sound(0x4842D4);
     return 1;
@@ -557,7 +1219,7 @@ int build_right(int mx, int my) {
     g_kept = 0;
     if (!PLACING || MEM8(0x4843E8) || MEM32(0x48443C) || dd_over(mx, my) || (!small_at(p, x, y) && !path_at(p, x, y))) return 0;
     g_kept = PLACING;
-    if (GOLD(p) < PRICE) { sound(0x4842E0); line(MEM32(0x603934) ? (const char*)PTR(MEM32(0x603934)) : ""); return 1; }
+    if (GOLD(p) < FEE(p)) { sound(0x4842E0); line(MEM32(0x603934) ? (const char*)PTR(MEM32(0x603934)) : ""); return 1; }
     post(ORDER_CLEAR, (uint8_t)x, (uint8_t)y, 0, 0);
     sound(0x4842F8);
     outline();
@@ -567,19 +1229,28 @@ uint32_t bb_kept(void) { uint8_t k = g_kept; g_kept = 0; return k; }
 
 static uint32_t g_picked = 5000;
 int build_ballista(void) {
-    int x = (int)MEM32(0x4846D0), y = (int)MEM32(0x4846D4), shoot = MEM32(0x484738) || GetKeyState(VK_CONTROL) < 0;
+    int x = (int)MEM32(0x4846D0), y = (int)MEM32(0x4846D4);
     if (!battle_on() || MEM32(G_MODE) != 2 || PLACING || MEM8(0x4843E8) || MEM32(0x48443C)) return 0;
     for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) {
         int dx = MEM8(o + 0xD8) - x;
+        if (MEM8(o + 0xD4) == GUILD && MARK(o) == MARKED && MEM8(o + 0xF7) == LOCAL && !gone(o) && !MEM8(BLOCK(LOCAL) + 0x451) && covers(GUILD, MEM8(o + 0xD8), MEM8(o + 0xD9), x, y)) {
+            uint32_t id = id_of(o);
+            uint8_t m[16] = { ORDER_TRAIN, 0, 12, 0, LOCAL };
+            memcpy(m + 6, &id, 4);
+            if (net_live) net_post(m); else build_order(m);
+            return 1;
+        }
+        if (cut_on() && lodge(o, M_CASTLE) && MEM8(o + 0xF7) == LOCAL && !gone(o) && (o == MEM32(0x48448C) || covers(LODGE, MEM8(o + 0xD8), MEM8(o + 0xD9), x, y))) {
+            uint32_t id = id_of(o);
+            uint8_t m[16] = { ORDER_SHELTER, 0, 12, 0, LOCAL };
+            memcpy(m + 6, &id, 4);
+            if (net_live) net_post(m); else build_order(m);
+            if (MEM8(BLOCK(LOCAL) + 0x451)) line("To the castle: they are safe there until it falls. Click it with nobody chosen to call them out");
+            return 1;
+        }
         if (MEM8(o + 0xD4) != BALLISTA || MEM8(o + 0xF7) != LOCAL || gone(o) || dx != MEM8(o + 0xD9) - y || dx < 0 || dx > 1) continue;
-        uint8_t m[16] = { ORDER_BOLT, 0, 12, 0, LOCAL, (uint8_t)shoot };
-        uint32_t id = id_of(o);
-        int empty = MEM8(o + 0xF2) != 0;
-        memcpy(m + 6, &id, 4);
-        if (net_live) net_post(m); else build_order(m);
-        g_picked = id;
-        if (shoot && empty) line("Not loaded: a villager is needed");
-        else if (!shoot) line("Ballista: click turns it, Ctrl and click shoots, Delete removes it");
+        g_picked = id_of(o);
+        line("Ballista: it turns and shoots by itself. Delete removes it");
         return 1;
     }
     return 0;
@@ -619,7 +1290,7 @@ static void test_build(void) {
     if (!g_test_build || MEM32(G_MODE) != 2) return;
     if (!begun) begun = GetTickCount();
     while (sscanf(g_test_build, "%d,%d,%d@%d", &t, &x, &y, &ms) == 4 && (int)(GetTickCount() - begun) >= ms) {
-        if (t >= 3000 && t < 5000) ;       /* test_step */
+        if (t >= 3000) ;       /* test_step */
         else if (t >= 9000) {                   /* whoever of the first village is nearest goes t - 9000 squares west */
             uint32_t who = 0;
             for (uint32_t o = MEM32(0x554F98), d = 999; o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && !MEM8(o + 0xF7) && !gone(o)) { uint32_t e = (uint32_t)(abs(MEM8(o + 0xD8) - x) + abs(MEM8(o + 0xD9) - y)); if (e < d) d = e, who = o; }
@@ -641,6 +1312,7 @@ static void test_build(void) {
 }
 void build_tick(int mx, int my) {
     test_build();
+    if (MEM32(G_MODE) != 2) dd_keep(-1, 0, 0, 0, NULL);
     if (MEM32(G_MODE) == 2) { build_fire(); build_list(BLOCK(LOCAL)); }      /* a state from before has the list without it */
     hold_tick(mx, my);
 }

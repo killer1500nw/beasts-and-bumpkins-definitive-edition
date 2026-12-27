@@ -111,6 +111,15 @@ void present_resize(int w, int h) {
 static SDL_Texture *g_tex, *g_mid, *g_crt;
 static int g_tw, g_th, g_mw, g_mh;
 void lx_ui_forget(void);
+/* The largest picture a window has room for: the frame's own size is a guess where there is none to ask. */
+void lx_room(int* w, int* h) {
+    SDL_Rect r;
+    int top = 0, left = 0, low = 0, right = 0;
+    *w = 1920; *h = 1080;
+    if (!g_win || SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(g_win), &r)) return;
+    if (SDL_GetWindowBordersSize(g_win, &top, &left, &low, &right) || !top) top = 32;
+    *w = r.w - left - right; *h = r.h - top - low;
+}
 static void forget_textures(void) {
     if (g_tex) SDL_DestroyTexture(g_tex);
     if (g_mid) SDL_DestroyTexture(g_mid);
