@@ -49,7 +49,7 @@ No emulator, no CD in the drive, no installer.
 ## Screenshots
 
 ![A village in 4K, zoomed out, with a villager chosen: mini map, top bar, building bar, portrait and order buttons](docs/screenshots/village-4k.png)
-*A village in 4K, zoomed out, with a villager chosen. The castle, the pub and the barracks are cut content coming in the next beta*
+*A village in 4K, zoomed out, with a villager chosen. New GUI that resembles the traditional Age of Empires and is more functional. The castle, the pub and the barracks are cut content coming in the next beta*
 
 ![The restored information screen about a villager](docs/screenshots/villager-info.png)
 *The restored information screen about each villager, coming in the next beta*
