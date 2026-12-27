@@ -64,9 +64,6 @@ No emulator, no CD in the drive, no installer.
 
 **[Download the early beta](https://github.com/killer1500nw/beasts-and-bumpkins-definitive-edition/releases)**
 
-This page describes the newest source. What the [changelog](CHANGELOG.md) lists
-under "Not released yet" is not in the download so far.
-
 You need Windows 10 or 11, or [Linux](#linux-and-steam-deck), and your own disc as an image. All of these work:
 
 | Your copy | Music |
@@ -201,8 +198,9 @@ slowest connection, and pauses for everybody while someone has the F10 menu open
 
 ## What is not tested yet
 
-- Multiplayer between different homes, and with four people for a long evening. So
-  far it has been tested by a program that plays, with copies on one PC
+- The new battles between different homes, and with four people for a long evening. So
+  far they have been tested by a program that plays, with copies on one PC. The first
+  beta's multiplayer did work over the internet between two PCs
 - Winning the campaign from start to end: every mission starts and runs, but not each was played through
 - Other releases of the disc than the one above
 - The Linux version has been started on a real Steam Deck, but not played there for long; its multiplayer over the internet has not been tried
