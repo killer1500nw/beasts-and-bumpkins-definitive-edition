@@ -17,7 +17,7 @@
 Beasts & Bumpkins is a 1997 real-time strategy game made by Worldweaver and
 published by Electronic Arts, about raising a medieval village: feeding it,
 marrying it off, taxing it and defending it. It was released only in Europe and
-Australia, in the same year as Age of Empires. It was not a commercial
+Australia, in the same month and year as Age of Empires. It was not a commercial
 success and is largely forgotten today. It was criticised and compared
 unfavourably with Age of Empires, above all for its multiplayer, which was
 promised and then cut, and for its awkward interface.
