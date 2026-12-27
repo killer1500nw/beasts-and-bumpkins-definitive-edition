@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet (0.1.0-beta.3)
+## 0.1.0-beta.3 (early beta)
 
 - Fixed: zoomed out, people and animals in the lower part of the map stood still or were not drawn until the zoom was changed
 
