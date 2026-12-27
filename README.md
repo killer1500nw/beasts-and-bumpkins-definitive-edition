@@ -40,9 +40,7 @@ No emulator, no CD in the drive, no installer.
 
 ## How to play
 
-> [!NOTE]
-> There is no ready-made download yet: for now you have to [build it yourself](#building-it).
-> The steps below are for the finished program.
+**[Download the early beta](https://github.com/killer1500nw/beasts-and-bumpkins-definitive-edition/releases)**
 
 You need Windows 10 or 11 and your own disc as an image. All of these work:
 
@@ -55,7 +53,7 @@ You need Windows 10 or 11 and your own disc as an image. All of these work:
 
 `.chd` files have to be turned into `.cue` and `.bin` first (`chdman extractcd`).
 
-1. Put `bumpkins.exe` in a folder of its own, not in Program Files.
+1. Unzip the download into a folder of its own, not into Program Files.
 2. Start `bumpkins.exe` and choose your `.cue` file.
 3. It copies the game's files and music beside the program (about 350 MB), once. Then the game starts.
 
@@ -176,7 +174,9 @@ United States and/or other countries. All rights reserved by their owners. Age o
 Empires is a trademark of Microsoft. Names are used only to say what this project is about.
 
 This repository contains no executable, art, sound, music, video, text or
-translated code of the original game. You must supply your own disc.
+translated code of the original game. You must supply your own disc. The program in the
+download is built from C code translated from the original program, and does not
+run without the files from your disc.
 
 The project's own code is under the [MIT licence](LICENSE), which does not cover
 the original game or anything derived from it. Read [NOTICE.md](NOTICE.md) and

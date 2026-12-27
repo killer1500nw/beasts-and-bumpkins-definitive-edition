@@ -21,6 +21,9 @@ No file of the original game is here, and neither is code translated from it:
 not `BEASTS.EXE`, not the disc's data files, not the CD's music, not
 `src/recomp/gen`. `.gitignore` keeps them out. You must supply your own disc.
 
+The program in the releases contains none of the disc's files, but it is built from
+C code translated from `BEASTS.EXE`, so the MIT licence does not cover it as a whole.
+
 ## What the licence covers
 
 The MIT licence in [LICENSE](LICENSE) covers only this project's own work: the host
