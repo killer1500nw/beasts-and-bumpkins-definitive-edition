@@ -27,6 +27,16 @@ This project sets out to fix that. The game's own code is translated to C
 life improvements, bug fixes, modern controls, and multiplayer put back in.
 No emulator, no CD in the drive, no installer.
 
+The Game:
+Stripped of your lands and exiled by the King, you must rebuild your empire from scratch with just a handful of smelly peasants at your command. It'll take careful management of your limited resources to increase the population of your servants. And you're going to need every penny - and peasant - you can muster if you're to defeat the monstrous minions of the Dark Lord Sabellian that terrorise the countryside. Expand your population, increase your lands, wipe out all the opposition and look forward to being crowned King Mildew I.
+
+Key Features
+	30 missions to challenge both your combat strategy and resource management skills.
+Manage your own Medieval village economy. Construct buildings, increase the population and make certain that every field yields a bumper crop
+Command your troops to attack the enemy or defend your own settlement. Make certain they're ever watchful to ensure that your sorry peasants are safe and secure.
+Protect your villagers, especially the womenfolk, from wandering beasts and nocturnal zombie attacks.
+Use the arsenal of spells at the finger-tips of your wizards and priests to give you the edge in battle.
+
 ## What is new
 
 - **Multiplayer**: two to four players, on one network or over the internet, as rivals, as allies or running one village together
