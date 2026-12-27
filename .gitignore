@@ -21,6 +21,7 @@
 # Pictures of the game
 *.bmp
 *.png
+!docs/screenshots/*.png
 
 # Builds and scratch
 /build/

@@ -46,6 +46,17 @@ No emulator, no CD in the drive, no installer.
 > - Protect your villagers, especially the womenfolk, from wandering beasts and nocturnal zombie attacks.
 > - Use the arsenal of spells at the finger-tips of your wizards and priests to give you the edge in battle.
 
+## Screenshots
+
+![A village in 4K, zoomed out, with a villager chosen: mini map, top bar, building bar, portrait and order buttons](docs/screenshots/village-4k.png)
+*A village in 4K, zoomed out, with a villager chosen. The castle, the pub and the barracks are cut content coming in the next beta*
+
+![The restored information screen about a villager](docs/screenshots/villager-info.png)
+*The restored information screen about each villager, coming in the next beta*
+
+![The main menu, with Quick Play and Multiplayer](docs/screenshots/main-menu.png)
+*The main menu, with Quick Play and Multiplayer*
+
 ## What is new
 
 - **Multiplayer**: two to four players, on one network or over the internet: battles from opposite corners of a large field, alone, in teams or together against the computer, and the missions as a co-op story
@@ -244,6 +255,7 @@ slowest connection, and pauses for everybody while someone has the F10 menu open
 - The new battles between different homes, and with four people for a long evening. So
   far they have been tested by a program that plays, with copies on one PC. The first
   beta's multiplayer did work over the internet between two PCs
+- Game balancing in multiplayer
 - Winning the campaign from start to end: every mission starts and runs, but not each was played through
 - Other releases of the disc than the one above
 - The Linux version has been started on a real Steam Deck, but not played there for long; its multiplayer over the internet has not been tried
