@@ -16,7 +16,7 @@
 
 Beasts & Bumpkins is a 1997 real-time strategy game made by Worldweaver and
 published by Electronic Arts, about raising a medieval village: feeding it,
-marrying it off, taxing it and defending it. It was released only in Europe and
+marrying it off, taxing it and defending it. It had an unique UK sense of humour in the style of Bullfrog PC games such as Theme Hospital. It was released only in Europe and
 Australia, in the same month and year as Age of Empires. It was not a commercial
 success and is largely forgotten today. It was criticised and compared
 unfavourably with Age of Empires, above all for its multiplayer, which was
