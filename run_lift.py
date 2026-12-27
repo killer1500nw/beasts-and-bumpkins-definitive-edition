@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Beasts & Bumpkins lift driver: game/BEASTS.EXE -> src/recomp/gen/.
+
+One PE image (MSVC 4.2, linker 4.20, unpacked), lifted whole with pcrecomp's
+drive32. The output is derived from the game and is never distributed.
+
+    python run_lift.py [--catalog]     (--catalog: find the functions again)
+"""
+import glob, hashlib, json, os, re, subprocess, sys, time
+HERE = os.path.dirname(os.path.abspath(__file__))
+PC = os.environ.get('PCRECOMP') or os.path.join(HERE, 'third_party', 'pcrecomp')
+if not os.path.isdir(os.path.join(PC, 'tools', 'lift')):
+    sys.exit('pcrecomp is missing: git submodule update --init, or set PCRECOMP to a checkout')
+sys.path[:0] = [os.path.join(PC, 'tools', d) for d in ('lift', 'pe', 'disasm')]
+from drive32 import lift_image                 # noqa: E402
+
+EXE = os.path.join(HERE, 'game', 'BEASTS.EXE')
+MD5 = '2d2852fcb22e6f65a0cf3415abaf4411'
+CATALOG = os.path.join(HERE, 'work', 'functions.json')
+SEEDS = os.path.join(HERE, 'tools', 'seeds.json')     # entries only a run finds
+OUT = os.path.join(HERE, 'src', 'recomp', 'gen')
+ENTRY = 0x0046D3D0
+
+
+# Widescreen (src/runtime/ddraw.c): what the game draws at the right edge of a
+# 640 wide map, moved by bb_extra; and its top bar made as wide as the view.
+BB_TILE = 41                                 # bb.h's
+PATCHES = [
+    (0x0040BF76, '0x27Fu', '0x27Fu + bb_extra'), (0x0040BF9B, '0x280u', '0x280u + bb_extra'),
+    (0x0040BFA2, '0x27Fu', '0x27Fu + bb_extra'),                     # the season's sign
+    (0x0042AE5A, '0x258u', '(0x258u + bb_extra)'), (0x0042AE6A, '0x280u', '(0x280u + bb_extra)'),   # its hint
+    (0x0040BEF7, 'RECOMP_CALL', 'bb_bar_begin(1); RECOMP_CALL', 'bb_bar_end(1); RECOMP_CALL(bb_bar_food);'),   # the top bar (ddraw.c)
+    (0x0040C009, 'RECOMP_CALL', 'bb_bar_begin(0); RECOMP_CALL', 'bb_bar_end(0);'),   # the money on it, digit by digit
+    (0x0040C022, 'ecx = 0x00559128u;', 'bb_bar_money(); ecx = 0x00559128u;'),
+    (0x004058DD, 'RECOMP_CALL', 'bb_bar_at(esp); RECOMP_CALL'),   # clicks on it
+    (0x0042ABF2, 'sub_0041A0B0', 'bb_bar_hint'),   # its hints
+    (0x0040C4AD, '0x276u', '0x276u + bb_extra'),                                     # "CHEAT"
+    (0x0042ABD6, '0x29u', '(0x29u - bb_up)'),
+    # what begins under the bar: the map, its middle, the season and its hint
+    (0x0040BDF1, '0x29u', 'bb_map_top'), (0x0040BE14, '0x29u', 'bb_map_top'),
+    (0x0040BE2C, '0x29u', 'bb_map_top'), (0x0040BE36, '0x29u', 'bb_map_top'),
+    (0x0040BF74, '0x2Eu', '0x2Eu - bb_up'), (0x0040BF92, '0x2Eu', '0x2Eu - bb_up'), (0x0040BFA0, '0x2Eu', '0x2Eu - bb_up'),
+    (0x0042AE65, '0x28u', '(0x28u - bb_up)'), (0x0042AE71, '0x50u', '(0x50u - bb_up)'),
+    # and the map of the land: its drawing, what it covers, clicks on it
+    (0x0040BF61, 'RECOMP_CALL', 'bb_land_begin(); RECOMP_CALL', 'bb_land_end();'),
+    (0x004294FB, 'PUSH32(esp, 0)', 'PUSH32(esp, bb_up ? 0x29u : 0)'),                     # its frame not over the bar
+    (0x00429534, 'RECOMP_CALL', 'MEM32(esp + 4) -= bb_up; MEM32(esp + 12) -= bb_up; RECOMP_CALL'),
+    (0x0042955C, 'RECOMP_CALL', 'MEM32(esp + 4) -= bb_up; MEM32(esp + 12) -= bb_up; RECOMP_CALL'),
+    (0x00429589, 'RECOMP_CALL', 'MEM32(esp + 4) -= bb_up; MEM32(esp + 12) -= bb_up; RECOMP_CALL'),
+    (0x00405A13, 'RECOMP_CALL', 'MEM32(esp + 4) += bb_up; MEM32(0x4846BC) += bb_up; RECOMP_CALL', 'MEM32(0x4846BC) -= bb_up;'),
+    # the build panel (ddraw.c): drawn into a strip of our own, over the map
+    (0x0040BF43, 'RECOMP_CALL', 'bb_panel_begin(); RECOMP_CALL', 'bb_panel_end(0);'),
+    (0x0041A742, 'RECOMP_CALL', 'bb_panel_end(esp); RECOMP_CALL'),
+    (0x004150E7, 'RECOMP_CALL(sub_0041A9C0);', ''), (0x00415115, 'RECOMP_CALL(sub_0041A990);', ''),   # never in or out
+    (0x0040593A, 'RECOMP_CALL(sub_0041A7B0);', 'if ((int32_t)MEM32(esp + 4) < (int32_t)bb_panel_y(MEM32(esp))) { esp += 8; eax = 0; } '
+     'else { MEM32(esp) = bb_panel_x(MEM32(esp)); RECOMP_CALL(sub_0041A7B0); }'),        # clicks
+    (0x0042AC6C, 'MEM32(esp + 0x10)', 'bb_panel_x(MEM32(esp + 0x10))'),                  # hints
+    (0x0042AC27, 'MEM32(0x5F90E8)', 'bb_panel_y(MEM32(esp + 0x10))'),
+    (0x004057E4, 'MEM32(0x5F90E8)', 'bb_panel_y(MEM32(0x4846B8))'),                       # what a right drag scrolls
+    (0x0040BE27, 'MEM32(0x5F90E8)', 'bb_map_h'),                                  # the map to the bottom
+    (0x0041AA01, 'MEM32(eax + 0x44)', '%du' % (BB_TILE + 1)),                            # how far it scrolls
+    # the screen's edges scroll the map over the panel too
+    (0x00414D76, 'MEM32(0x5F90DC)', 'MEM32(0x484448)'), (0x00414DC1, 'MEM32(0x5F90DC)', 'MEM32(0x484448)'),
+    (0x00414E0C, 'MEM32(0x5F90DC)', 'bb_panel_side()'), (0x00414E65, 'MEM32(0x5F90DC)', 'bb_panel_side()'),
+    (0x00414D48, '0x190u', '0x7FFFu'),                               # (but for the tab, before)
+    # the villagers' way-finding (path.c)
+    (0x00451CFF, 'ecx = MEM32', 'if (bb_path(esi, esp, eax, 0)) goto L_00452678; ecx = MEM32'),
+    (0x004520C5, 'ecx = MEM32', 'if (bb_path(esi, esp, eax, 1)) goto L_00452678; ecx = MEM32'),
+    (0x00452678, 'SET_LO8(ecx', 'bb_path_check(esp); SET_LO8(ecx'),
+    (0x004528D0, 'SET_LO8(eax', 'if (bb_path_clear(ecx, eax != 0)) goto L_00452986; SET_LO8(eax'),
+    # night and day: all the artwork's colors, without the pause
+    (0x0043023B, 'eax = MEM32', 'bb_recolor(esi, esp, LO8(ebx)); goto L_0043027D; eax = MEM32'),
+    # whoever is chosen: the face, and the spells' wheel
+    (0x0040BF2F, 'RECOMP_CALL', 'bb_face_begin(); RECOMP_CALL', 'bb_face_end(0); RECOMP_CALL(bb_jobs_draw);'),
+    (0x0042A123, 'RECOMP_CALL', 'bb_face_end(esp); RECOMP_CALL'),
+    (0x004059F4, 'sub_0042A480', 'bb_face_click'), (0x00419BF2, 'if (', 'if (bb_up || '),
+    (0x004059D5, 'RECOMP_CALL', 'MEM32(esp) -= bb_extra; MEM32(esp + 4) += bb_up - bb_wheel_down(); RECOMP_CALL'),                  # clicks on the wheel
+    (0x0042AE45, 'sub_0041B950', 'bb_wheel_hint'),                  # its hints
+    *[(a, 'MEM32(0x484448)', '(MEM32(0x484448) - bb_lines_up())') for a in (0x41DEE6, 0x41DF24, 0x41DF57, 0x41DFC4, 0x41E001, 0x41E014)],
+    # zoom (ddraw.c): the map's size and not the screen's
+    *[(a, 'MEM32(0x484444)', 'bb_map_w') for a in (0x40BBB9, 0x40BD75, 0x40BDB5, 0x40BDFB, 0x418920, 0x435781)],
+    *[(a, 'MEM32(0x484448)', 'bb_map_h') for a in (0x40BBAD, 0x40BD92, 0x40BDAF, 0x40BE0F, 0x418931, 0x435791)],
+    (0x0040BE44, 'sub_0040B9E0', 'bb_map_pass'),
+    (0x004151F8, 'RECOMP_CALL', 'MEM32(esp) = bb_big(MEM32(esp)); MEM32(esp + 4) = bb_big(MEM32(esp + 4)); RECOMP_CALL'),   # the pointer's place on the map
+    (0x0040C129, 'esi = ', 'bb_held[0] = MEM32(0x4846B8); bb_held[1] = MEM32(0x4846BC); MEM32(0x4846B8) = bb_big(bb_held[0]); MEM32(0x4846BC) = bb_big(bb_held[1]); bb_held[2] = 1; esi = '),
+    (0x0040C295, 'eax = ', 'if (bb_held[2]) { bb_held[2] = 0; MEM32(0x4846B8) = bb_held[0]; MEM32(0x4846BC) = bb_held[1]; } eax = '),   # what is under it
+    (0x0042ACE2, 'ecx = ', 'bb_held[3] = MEM32(esp + 0x10); bb_held[4] = ebp; MEM32(esp + 0x10) = bb_big(bb_held[3]); ebp = bb_big(ebp); bb_held[5] = 1; ecx = '),
+    (0x0042AE36, 'eax = ', 'if (bb_held[5]) { bb_held[5] = 0; MEM32(esp + 0x10) = bb_held[3]; ebp = bb_held[4]; } eax = '),   # its name
+    (0x0042AFC1, '= ecx', '= bb_small(ecx)'), (0x0042AFE8, '= ecx', '= bb_small(ecx)'),
+    (0x00405704, 'RECOMP_CALL', 'for (int i = 0; i < 16; i += 4) MEM32(esp + i) = bb_big(MEM32(esp + i)); RECOMP_CALL'),   # a frame drawn around people
+    (0x0041E0E7, 'ecx = ', 'ebp = bb_small(ebp); ebx = bb_small(ebx); ecx = '),       # numbers that float up
+    *[(a, '+ eax', '+ bb_scroll(eax)') for a in (0x414F7A, 0x414FB1, 0x41502D, 0x41506A)],
+    (0x0043251C, 'RECOMP_CALL', 'bb_box_begin(esp); RECOMP_CALL'),
+    # the title's menu: MULTIPLAYER (ui.c)
+    *[(a, 'sub_0041ED10', 'bb_menu_page') for a in (0x405417, 0x419FED, 0x41E6E4, 0x41F7B7)],
+    *[(a, 'sub_0041F810', 'bb_menu_pick') for a in (0x41EB29, 0x41EB7D, 0x41EC7F)],
+    # Quick Play (quick.c)
+    (0x0041FE71, 'sub_00414A20', 'bb_again'), (0x004255C0, 'sub_00414A20', 'bb_after'), (0x00426AF0, 'sub_00414A20', 'bb_after'), (0x00426B0A, 'sub_00414A20', 'bb_after'),
+    *[(a, 'sub_0041CED0', 'bb_build_list') for a in (0x403FF0, 0x405127, 0x414BC8, 0x415D96, 0x41B0FF, 0x41B16C, 0x4269AD)],
+    # the mouse (ui.c)
+    (0x004057D6, 'sub_0041C490', 'bb_right_down'), (0x00405871, 'sub_00427810', 'bb_right_up'),
+    # playing together (net.c)
+    (0x0040B3E8, 'sub_004012B0', 'bb_net_mission'), (0x0040B53F, 'sub_0040CD60', 'bb_net_step'),
+    (0x0040B55B, 'sub_004347E0', 'bb_net_objects'), (0x0040B577, 'sub_004012E0', 'bb_net_ready'),
+    (0x0040B5B7, 'sub_004012F0', 'bb_net_exec'), (0x0040B5C1, 'sub_004012B0', 'bb_net_send'),
+    (0x0040B605, 'sub_004012E0', 'bb_net_ready'), (0x004347BF, 'sub_00449C50', 'bb_net_object'),
+    (0x004013AF, 'sub_004013D0', 'bb_net_order'), (0x00422679, 'sub_004013D0', 'bb_net_script'),
+    (0x00405C02, 'sub_0042E4E0', 'bb_net_build'), (0x00405726, 'sub_00420CC0', 'bb_left_up'), (0x00464D5A, 'sub_0046BE20', 'bb_net_sound_rand'),
+    (0x0040CDEB, 'sub_004202C0', 'bb_net_events'),
+    (0x00453A52, 'sub_00415740', 'bb_net_voice'), (0x0045319E, 'sub_0041E310', 'bb_net_line'),
+    (0x004531A9, 'sub_00415860', 'bb_net_noise'), (0x00455139, 'sub_0041E310', 'bb_net_line'),
+    (0x0042A4F9, 'sub_00455AE0', 'bb_net_hover'), (0x0042A5A1, 'sub_00441600', 'bb_net_hover1'),
+    (0x00453B08, 'MEM32(eax + 0x82)', 'bb_answer(MEM32(eax + 0x82))'),
+    (0x00453A5A, 'MEM8(edi + 0x82)', 'bb_talk(esi, MEM8(edi + 0x82))'),
+    (0x0040CEA2, 'MEM32(0x4844A8)', 'bb_my_block()'), (0x0041A9EF, 'MEM32(0x4844A8)', 'bb_my_block()'),
+    (0x00447A83, 'MEM8(0x4843F0)', 'bb_fog()'),
+    *[(a, 'MEM8(0x4843F0)', 'bb_me()') for a in (0x4423A0, 0x45509D, 0x4551B3, 0x4534EF, 0x445DBA, 0x4409CF, 0x44225C, 0x433CA9, 0x41CEF8,
+        0x41D162, 0x41D1D3, 0x41D21B, 0x41D2F3, 0x41D337, 0x41D37B, 0x41D49D, 0x41D4E1, 0x41D647)],
+    # "of the same village" where it means friend or foe
+    *[(a + 12, '(uint32_t)(LO8(', '(uint32_t)bb_team(LO8(') for a in (0x445CBE, 0x445DA0, 0x446E14, 0x4473D0, 0x4474C8, 0x448FC8, 0x449092, 0x44911A, 0x44955D,
+        0x449599, 0x44D508, 0x44D6C3, 0x44DB8A, 0x455381, 0x446F5D, 0x447077, 0x4471A8, 0x4472E8)],
+]
+
+
+NET = 'uint32_t bb_talk(uint32_t, uint32_t); uint32_t bb_answer(uint32_t); void bb_net_hover(void); void bb_net_hover1(void); void bb_again(void); void bb_after(void); void bb_build_list(void); void bb_net_mission(void); void bb_net_click(void); void bb_net_step(void); void bb_net_objects(void); void bb_net_ready(void); void bb_net_exec(void); void bb_net_send(void); void bb_net_object(void); void bb_net_order(void); void bb_net_script(void); void bb_net_build(void); void bb_net_sound_rand(void); void bb_net_events(void); void bb_net_voice(void); void bb_net_line(void); void bb_net_noise(void); uint32_t bb_me(void); uint32_t bb_my_block(void); uint32_t bb_fog(void); uint32_t bb_team(uint32_t); uint32_t bb_lines_up(void);\n'
+
+
+def patch():
+    files = {f: open(f, encoding='utf-8', newline='').read() for f in glob.glob(OUT + '/recomp_00*.c')}
+    for va, old, new, *after in PATCHES:
+        mark = '/* 0x%08X:' % va
+        f = [f for f in files if mark in files[f]]
+        assert len(f) == 1, hex(va)
+        text = files[f[0]]
+        at = text.index(mark)
+        a, b = text.rfind('\n', 0, at) + 1, text.index('\n', at)
+        if '/* cmp' in text[a:b]:                                  # the compared number is on the next line
+            a, b = b + 1, text.index('\n', b + 1)
+        line = text[a:b]
+        if line.endswith('/*BB*/'):
+            continue
+        assert old in line, (hex(va), line)
+        line = line.replace(old, new) + (' ' + after[0] if after else '') + ' /*BB*/'
+        files[f[0]] = text[:a] + line + text[b:]
+    for f, text in files.items():
+        if '/*BB*/' in text and 'extern uint32_t bb_extra' not in text:
+            i = text.index('\n', text.rfind('#include')) + 1
+            text = text[:i] + ('extern uint32_t bb_extra, bb_up; void bb_bar_begin(int); void bb_bar_end(int); void bb_bar_at(uint32_t); void bb_bar_money(void); int bb_path(uint32_t, uint32_t, uint32_t, int); void bb_path_check(uint32_t); int bb_path_clear(uint32_t, int); void bb_recolor(uint32_t, uint32_t, uint32_t); void bb_land_begin(void); void bb_land_end(void);\n'
+                'void bb_panel_begin(void); void bb_panel_end(uint32_t); uint32_t bb_panel_x(uint32_t); uint32_t bb_panel_y(uint32_t);\n'
+                'uint32_t bb_panel_side(void); void bb_face_begin(void); void bb_face_end(uint32_t); void bb_face_click(void);\n'
+                'void bb_bar_food(void); void bb_bar_hint(void); void bb_jobs_draw(void); void bb_wheel_hint(void); uint32_t bb_wheel_down(void); void bb_left_up(void); void bb_right_down(void); void bb_right_up(void); void bb_menu_page(void); void bb_menu_pick(void);\n'
+                'extern uint32_t bb_map_w, bb_map_h, bb_map_top, bb_held[6]; uint32_t bb_big(uint32_t); uint32_t bb_small(uint32_t); uint32_t bb_scroll(uint32_t); void bb_map_pass(void); void bb_box_begin(uint32_t);\n') + text[i:]
+        if re.search(r'bb_(net_|me|my|fog|team|lines)', text) and NET not in text:
+            i = text.index('\n', text.rfind('#include')) + 1
+            text = text[:i] + NET + text[i:]
+        if text != open(f, encoding='utf-8', newline='').read():
+            open(f, 'w', encoding='utf-8', newline='').write(text)
+
+
+def main():
+    if '--patch' in sys.argv:
+        return patch()
+    if not os.path.exists(EXE):
+        sys.exit('game/BEASTS.EXE is missing: copy it from your own disc (python tools/extract_disc.py IMAGE.bin game)')
+    if hashlib.md5(open(EXE, 'rb').read()).hexdigest() != MD5:
+        sys.exit('game/BEASTS.EXE is not the supported version (md5 %s)' % MD5)
+    os.makedirs(os.path.dirname(CATALOG), exist_ok=True)
+    if '--catalog' in sys.argv or not os.path.exists(CATALOG):
+        subprocess.run([sys.executable, os.path.join(PC, 'tools', 'disasm', 'disasm32.py'),
+                        EXE, '-o', CATALOG], check=True)
+    seeds = [int(a, 0) for a in json.load(open(SEEDS))] if os.path.exists(SEEDS) else []
+    t = time.time()
+    st, entries = lift_image(EXE, CATALOG, OUT, seeds=seeds)
+    with open(os.path.join(OUT, 'recomp_funcs.h'), 'w', newline='\n') as f:
+        f.write('/* AUTO-GENERATED by run_lift.py */\n#pragma once\n#include <stdint.h>\n')
+        f.writelines('void sub_%08X(void);\n' % a for a in entries)
+    with open(os.path.join(OUT, 'recomp_dispatch.c'), 'w', newline='\n') as f:
+        f.write('/* AUTO-GENERATED by run_lift.py */\n#include "recomp_types.h"\n#include "recomp_funcs.h"\n\n'
+                'const recomp_dispatch_entry_t recomp_dispatch_table[] = {\n')
+        f.writelines('    { 0x%08Xu, sub_%08X },\n' % (a, a) for a in entries)
+        f.write('};\nconst uint32_t recomp_dispatch_count = %d;\nconst uint32_t bb_entry_va = 0x%08Xu;\n'
+                % (len(entries), ENTRY))
+    patch()
+    mb = sum(map(os.path.getsize, glob.glob(OUT + '/*.c'))) / 1e6
+    print('[*] %d entries, %.0f MB of C, %.0f s' % (len(entries), mb, time.time() - t))
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,188 @@
+/*
+ * Beasts & Bumpkins - what the host's files share.
+ *
+ * Everything the game can hold a pointer to, or that a save state needs, lives
+ * at a fixed address: the image at 0x00400000, the first guest stack just
+ * below BB_ARENA, and BB_ARENA itself (the game's heap, the DirectDraw
+ * surfaces, and `hs`, the host's own part of the game's state). So a save
+ * state is a copy of those three plus the registers (state.c).
+ */
+#ifndef BB_H
+#define BB_H
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "native32.h"
+
+#define BB_BASE       0x00400000u
+#define BB_ARENA      0x20000000u
+#define BB_ARENA_SIZE 0x06000000u        /* 96 MB */
+#define BB_STACK_SIZE 0x00400000u        /* the guest stack, ending at BB_ARENA */
+
+#define ARG(n) MEM32(g_esp + 4 + 4 * (n))
+#define RET(v, nargs) do { uint32_t _v = (uint32_t)(v); g_esp += 4 + 4 * (nargs); g_eax = _v; } while (0)
+#define PTR(va) ((void*)(uintptr_t)(va))
+#define VA(p) ((uint32_t)(uintptr_t)(p))
+
+/* game variables the host reads or sets (found with tools/bbdis.py) */
+#define G_HWND      0x005CD7C4u          /* the window, and its copy in the display object */
+#define G_HWND2     0x004EEBF4u
+#define G_LANGUAGE  0x00484264u
+#define G_MODE      0x0048426Cu          /* 0 loading, 1 title, 2 a mission */
+#define G_CHEATS    0x004842A0u
+
+typedef struct {                          /* a file the game has open */
+    int      used;
+    uint32_t access, share, pos;
+    char     path[200];
+} bb_file;
+
+typedef struct {                          /* a QMixer channel */
+    int      open, playing, paused;
+    uint32_t data, bytes, rate, bits;     /* the sample, in guest memory */
+    uint32_t loops;                       /* plays left after this one; 0xFFFF for ever */
+    double   pos, freq;                   /* in samples; in Hz */
+    int      volume, azimuth;             /* 0..32767; -90 left .. 90 right */
+} bb_chan;
+#define BB_CHANS 8
+
+#define HS_VERSION 1                      /* bump it when bb_state changes: old states are refused */
+typedef struct {
+    uint32_t version, brk;                /* the arena's high-water mark */
+    uint32_t freelist[256];
+    struct { uint32_t at, size; int used; } vmem[64];
+    double   vtime;                       /* the game's clock, ms */
+    /* DirectDraw */
+    void    *dd_vt[24], *surf_vt[40], *pal_vt[8];
+    uint32_t primary;
+    int      mode_w, mode_h, mode_bpp;
+    /* sound */
+    bb_chan  ch[BB_CHANS];
+    uint32_t mix_options;
+    int      track;                       /* CD track playing, 0 none */
+    uint32_t track_pos;                   /* in 44.1 kHz frames */
+    bb_file  file[32];
+} bb_state;
+#define hs ((bb_state*)(uintptr_t)BB_ARENA)
+
+/* what the player set (host.c; [game] in the ini) */
+typedef struct {
+    int speed;                            /* percent */
+    int music, sfx;                       /* volume, percent */
+    int background;                       /* keep running when not in front */
+    int confine;                          /* keep the mouse in the window */
+    int cheats, language, skip_intro;
+    int mouse;                            /* left chooses, right does; 0: as in 1997 */
+    int width;                            /* of the map; 640 is the original's (dd_view) */
+} bb_options;
+extern bb_options g_opt;
+
+extern char g_game_dir[MAX_PATH], g_save_dir[MAX_PATH], g_music_dir[MAX_PATH];   /* with a trailing '\' */
+extern int  g_headless, g_trace_files, g_trace_dd;
+extern HWND g_wnd;
+
+/* mem.c */
+int      mem_init(void);
+void*    bb_alloc(uint32_t size, int zero);
+void     bb_free(void* p);
+double   clock_now(void);                 /* the game's clock */
+void     clock_resync(void);              /* after a pause or a load */
+
+/* files.c */
+void     files_note(void);                /* before a save: where each file is */
+void     files_suspend(void);             /* before a load: close what is open */
+void     files_resume(void);              /* after it: open what the state had */
+
+/* ddraw.c */
+void     dd_refresh(void);                /* the tables of functions, after a load or at start */
+void     dd_present(void);
+void dd_view(void);
+void dd_late(void);
+extern uint32_t bb_up;
+enum { PACE_COLORS, PACE_SHOW, PACE_PAD, PACE_WAIT, PACE_BLIT, PACE_N };
+extern int g_pace;
+double pace_ms(void);
+void pace_add(int what, double since);
+void pace_report(void);
+extern int g_check_paths;
+void bb_path_report(void);
+extern int g_test_tiles, g_test_wizard;
+#define BB_TILE 41                       /* how wide the small build panel's tiles are */
+int  dd_view_w(void);
+double dd_zoom(int way, int x, int y);    /* a step out or in, about this point: how far out it is now */
+LPARAM dd_unscale(LPARAM l);
+void pace_compose(void);
+uint32_t bb_big(uint32_t v);              /* from the screen to the zoomed map */
+int  dd_panel(int x, int y, int way);      /* over a build panel wider than the screen: turns it, and says so */
+int  dd_over(int x, int y);               /* on something that lies over the map */
+void guest(recomp_func_t fn, uint32_t ecx, int n, const uint32_t* args);   /* one of the game's functions */
+
+/* ui.c */
+void ui_key(const MSG* m);
+void ui_tick(int x, int y);
+void ui_wheel(int delta);
+int  ui_asked(void);
+void speed_step(int way, int round);      /* host.c */
+int  wasd_ok(void);
+void note(const char* s);
+long     dd_frames(void);
+void     dd_shot(const char* path);
+
+/* quick.c */
+extern int g_quick_seed;                  /* --quick N: the same field each time */
+int  quick_on(void);
+/* disc.c: the player's own disc, unpacked under a folder (game\, music\) */
+typedef void (*disc_progress)(int percent, const char* what);
+int  disc_ready(const char* root);
+int  disc_import(const char* from, const char* root, disc_progress say);
+const char* disc_error(void);
+int  disc_ask(const char* root);
+#define BB_NAME "Beasts & Bumpkins: Definitive Edition"
+void quick_forget(void);                  /* what begins now is a mission */
+void quick_start(void);
+void quick_step(void);
+void quick_tick(void);
+void quick_fell(int p);                   /* for the tests: that village's people die */
+void village_at(int p, int x, int y, int people, const char* sign);
+
+/* sound.c */
+void     sound_init(const char* wav);
+void     sound_lock(void);
+void     sound_unlock(void);
+void     sound_finish(void);
+
+/* state.c */
+int      state_save(const char* path);
+int      state_load(const char* path);    /* only from the main loop's PeekMessage */
+
+#define MEM_SHIMS \
+    {"HeapCreate",shim_HeapCreate},{"HeapDestroy",shim_HeapDestroy},{"HeapAlloc",shim_HeapAlloc},{"HeapFree",shim_HeapFree}, \
+    {"HeapReAlloc",shim_HeapReAlloc},{"HeapValidate",shim_HeapValidate},{"VirtualAlloc",shim_VirtualAlloc_}, \
+    {"VirtualFree",shim_VirtualFree_},{"GlobalAlloc",shim_GlobalAlloc},{"GlobalFree",shim_GlobalFree}, \
+    {"GetTickCount",shim_GetTickCount}
+#define FILE_SHIMS \
+    {"CreateFileA",shim_CreateFileA},{"ReadFile",shim_ReadFile},{"WriteFile",shim_WriteFile},{"CloseHandle",shim_CloseHandle}, \
+    {"SetFilePointer",shim_SetFilePointer},{"GetFileType",shim_GetFileType},{"GetFileTime",shim_GetFileTime}, \
+    {"SetEndOfFile",shim_SetEndOfFile},{"FlushFileBuffers",shim_FlushFileBuffers},{"_lopen",shim__lopen}, \
+    {"_lread",shim__lread},{"_lclose",shim__lclose},{"mmioOpenA",shim_mmioOpenA}
+#define SOUND_SHIMS \
+    {"QSWaveMixConfigureInit",q_ConfigureInit},{"QSWaveMixActivate",q_ok2},{"QSWaveMixCloseSession",q_CloseSession}, \
+    {"QSWaveMixOpenChannel",q_OpenChannel},{"QSWaveMixIsChannelDone",q_IsChannelDone},{"QSWaveMixFlushChannel",q_FlushChannel}, \
+    {"QSWaveMixFreeWave",q_FreeWave},{"QSWaveMixOpenWave",q_OpenWave},{"QSWaveMixSetFrequency",q_SetFrequency}, \
+    {"QSWaveMixPlay",q_Play},{"QSWaveMixGetDirectSound",q_GetDirectSound},{"QSWaveMixSetPosition",q_SetPosition}, \
+    {"QSWaveMixSetVolume",q_SetVolume},{"QSWaveMixPauseChannel",q_Pause},{"QSWaveMixRestartChannel",q_Restart}, \
+    {"QSWaveMixEnable",q_ok2},{"QSWaveMixGetOptions",q_GetOptions},{"QSWaveMixSetOptions",q_SetOptions}, \
+    {"mciSendStringA",shim_mciSendStringA}
+void shim_HeapCreate(void); void shim_HeapDestroy(void); void shim_HeapAlloc(void); void shim_HeapFree(void);
+void shim_HeapReAlloc(void); void shim_HeapValidate(void); void shim_VirtualAlloc_(void); void shim_VirtualFree_(void);
+void shim_GlobalAlloc(void); void shim_GlobalFree(void); void shim_GetTickCount(void);
+void shim_CreateFileA(void); void shim_ReadFile(void); void shim_WriteFile(void); void shim_CloseHandle(void);
+void shim_SetFilePointer(void); void shim_GetFileType(void); void shim_GetFileTime(void); void shim_SetEndOfFile(void);
+void shim_FlushFileBuffers(void); void shim__lopen(void); void shim__lread(void); void shim__lclose(void); void shim_mmioOpenA(void);
+void shim_DirectDrawCreate(void);
+void q_ConfigureInit(void); void q_ok2(void); void q_CloseSession(void); void q_OpenChannel(void); void q_IsChannelDone(void);
+void q_FlushChannel(void); void q_FreeWave(void); void q_OpenWave(void); void q_SetFrequency(void); void q_Play(void);
+void q_GetDirectSound(void); void q_SetPosition(void); void q_SetVolume(void); void q_Pause(void); void q_Restart(void);
+void q_GetOptions(void); void q_SetOptions(void); void shim_mciSendStringA(void);
+#endif

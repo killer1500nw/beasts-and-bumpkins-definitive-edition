@@ -1,0 +1,36 @@
+# The original game, and anything made from it: NEVER commit these
+/game/
+/music/
+/src/recomp/gen/
+/saves/
+/states/
+/recompdata/
+*.exe
+*.EXE
+*.dll
+*.bin
+*.cue
+*.iso
+*.img
+*.chd
+*.wav
+*.BOX
+*.box
+*.avi
+*.FAT
+# Pictures of the game
+*.bmp
+*.png
+
+# Builds and scratch
+/build/
+/build-*/
+/dist/
+/release/
+/shots/
+/work/
+__pycache__/
+*.pyc
+*.pdb
+*.log
+*.ini
