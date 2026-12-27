@@ -93,6 +93,9 @@ static uint32_t fnv(uint32_t h, const void* p, size_t n) { const uint8_t* b = (c
 
 static uint32_t g_world_seed, g_ui_seed = 12345;
 static int g_in_world;
+#define RATES 14                          /* a village's prices and taxes: rates_in */
+static uint16_t g_rate_world[RATES];
+static uint16_t* rates_of(uint32_t p) { return (uint16_t*)PTR(BLOCK(p) + 0x4E); }
 static uint32_t world_sum(void) {
     uint32_t h = fnv(2166136261u, &g_world_seed, 4);
     const uint8_t* o = objects();
@@ -100,7 +103,10 @@ static uint32_t world_sum(void) {
         if (!*(const uint32_t*)o) continue;
         h = fnv(h, &i, 4); h = fnv(h, o + 0xD4, 1); h = fnv(h, o + 0xD8, 2); h = fnv(h, o + 0xF7, 1); h = fnv(h, o + 0x62, 8);
     }
-    for (int p = 0; p < 5; p++) h = fnv(h, PTR(BLOCK(p) + 0x4A), 4);
+    for (uint32_t p = 0; p < 5; p++) {
+        h = fnv(h, PTR(BLOCK(p) + 0x4A), 4);
+        h = fnv(h, net_live && p == (uint32_t)net_me ? g_rate_world : rates_of(p), sizeof g_rate_world);
+    }
     const uint8_t* c = (const uint8_t*)PTR(0x559B60u);     /* the ground and what is laid on it */
     for (int i = 0; i < MAPSIZE * MAPSIZE; i++) h = (h ^ (c[i * 12] | c[i * 12 + 1] << 8)) * 16777619u;
     return h;
@@ -134,7 +140,6 @@ static int seat_on(int s) { return g_person[g_village[s]]; }
 static void set_local(uint32_t p) { MEM8(LOCAL) = (uint8_t)p; MEM32(UIBLOCK) = BLOCK(p); }
 
 static uint32_t g_out_before;
-enum { ORDER_CLICK = 200 };
 
 /* The outline of a building being placed is in the map's cells, a bit for each
  * player, and the paths the world lays go round it. So it is lifted off while
@@ -150,8 +155,41 @@ static void outline_back(void) {
     uint8_t* c = (uint8_t*)PTR(0x559B63u);
     if (g_outlined) for (int i = 0; i < MAPSIZE * MAPSIZE; i++, c += 12) *c |= g_outline[i];
 }
+/* The prices and taxes of the cash page's sliders. They are the game's own, in
+ * the village, and it told nobody: the villagers paid one price here and another
+ * there. So a slider moved is an order too, one at a time for each, and until it
+ * has come round the page shows where it was put. */
+static uint16_t g_rate[RATES];            /* what was left for the page to show */
+static uint8_t g_rate_moved[RATES], g_rate_sent[RATES];
+static void rates_begin(void) {
+    memcpy(g_rate, rates_of(net_me), sizeof g_rate); memcpy(g_rate_world, g_rate, sizeof g_rate);
+    memset(g_rate_moved, 0, RATES); memset(g_rate_sent, 0, RATES);
+}
+static void rates_in(void) {
+    uint16_t* now = rates_of(net_me);
+    for (int i = 0; i < RATES; i++) {
+        if (now[i] != g_rate[i]) g_rate[i] = now[i], g_rate_moved[i] = 1;
+        if (g_rate_moved[i] && !g_rate_sent[i] && MEM32(OUTCOUNT) < 200) {
+            uint8_t m[16] = { ORDER_RATE, 0, 12, 0, (uint8_t)net_me, (uint8_t)i, (uint8_t)g_rate[i], (uint8_t)(g_rate[i] >> 8) };
+            net_post(m);
+            g_rate_moved[i] = 0; g_rate_sent[i] = 1;
+        }
+    }
+    memcpy(now, g_rate_world, sizeof g_rate_world);
+}
+static void rates_out(void) {
+    uint16_t* now = rates_of(net_me);
+    memcpy(g_rate_world, now, sizeof g_rate_world);
+    for (int i = 0; i < RATES; i++) if (!g_rate_moved[i] && !g_rate_sent[i]) g_rate[i] = now[i];
+    memcpy(now, g_rate, sizeof g_rate);
+}
+static void rate_do(const uint8_t* m, int mine) {
+    rates_of(m[4])[m[5]] = (uint16_t)(m[6] | m[7] << 8);
+    if (mine) g_rate_sent[m[5]] = 0;
+}
 static void world_in(void) {
     if (!net_live || g_in_world++) return;
+    rates_in();
     uint8_t* cur = sel_of(net_me);
     if (memcmp(cur, g_shown, SELBYTES)) { memcpy(g_mine, cur, SELBYTES); g_changed = 1; g_sel_sent = 0; }
     bits_clear(person_mask());
@@ -165,6 +203,7 @@ static void world_in(void) {
 static void world_out(void) {
     if (!net_live || --g_in_world) return;
     outline_back();
+    rates_out();
     g_world_seed = MEM32(SEED);
     MEM32(SEED) = g_ui_seed;
     MEM32(OUTCOUNT) = g_out_before;       /* what the world itself posts (its own sync check) every copy would post */
@@ -290,6 +329,8 @@ static int order_ok(const WireOrder* w, uint32_t len) {
     case 5: return m[6] < MAPSIZE && m[7] < MAPSIZE;
     case 12: return m[5] < MAPSIZE && m[6] < MAPSIZE;
     case 200: memcpy(&id, m + 6, 4); return id < NOBJ && m[10] < 2;
+    case ORDER_BUILD: case ORDER_CLEAR: case ORDER_REMOVE: case ORDER_BOLT: return build_order_ok(m);
+    case ORDER_RATE: return m[5] < RATES && m[7] < 0x80;
     case 18: return 1;
     case 19: return !memcmp(m + 6, "\0\0\0\0", 4) && m[10] == 2 && !m[13] && !m[14] && !m[15];
     }
@@ -432,6 +473,8 @@ void bb_net_order(void) {
     set_local(g_village[s]);
     memcpy(sel_of(g_village[s]), g_sel[s], SELBYTES);
     if (MEM8(m) == ORDER_CLICK) { click_do((const uint8_t*)PTR(m)); RET(0, 1); }
+    else if (MEM8(m) == ORDER_RATE) { rate_do((const uint8_t*)PTR(m), (int)s == g_me); RET(0, 1); if (g_net_log) fprintf(stderr, "[rate] seat %u: %u is %u\n", s, MEM8(m + 5), MEM16(m + 6)); }
+    else if (MEM8(m) > ORDER_CLICK) { build_order((const uint8_t*)PTR(m)); RET(0, 1); }
     else { battle_friendly(m, g_village[s], bb_team); sub_004013D0(); }
     memcpy(g_sel[s], sel_of(g_village[s]), SELBYTES);
     set_local(g_village[0]);
@@ -501,17 +544,13 @@ void bb_net_script(void) {
     if (battle_on() && MEM16(ARG(0)) == 20) { RET(0, 1); return; }
     sub_004013D0();
 }
-/* The game starts a building at once instead of posting the order for it. */
-void bb_net_build(void) {
-    if (!net_live || g_in_world) { sub_0042E4E0(); return; }
+/* The game starts a building at once; that and what else build.c does to the world goes the orders' way. */
+void net_post(const uint8_t* order) {
     uint32_t n = MEM32(OUTCOUNT);
-    if (n < 255) {
-        uint8_t* m = (uint8_t*)PTR(OUTBOX + n * 256);
-        memset(m, 0, 256);
-        m[0] = 4; m[2] = 10; m[4] = (uint8_t)ARG(0); m[5] = (uint8_t)ARG(1); m[6] = (uint8_t)ARG(2); m[7] = (uint8_t)ARG(3); m[8] = (uint8_t)ARG(4);
-        MEM32(OUTCOUNT) = n + 1;
-    }
-    RET(0, 0);
+    if (n >= 255) return;
+    memset(PTR(OUTBOX + n * 256), 0, 256);
+    memcpy(PTR(OUTBOX + n * 256), order, 16);
+    MEM32(OUTCOUNT) = n + 1;
 }
 /* Sounds play only near what a player looks at: their random numbers are not the world's. */
 void bb_net_sound_rand(void) {
@@ -549,6 +588,7 @@ static void begin(uint32_t epoch) {
     for (int p = 0; p < 5; p++) memset(sel_of(p), 0, SELBYTES);
     memset(g_sel, 0, sizeof g_sel); memset(g_mine, 0, SELBYTES); memset(g_shown, 0, SELBYTES);
     g_changed = g_sel_sent = 0;
+    rates_begin();
     MEM32(OUTCOUNT) = 0;
     for (int s = 0; s < 5; s++) MEM32(INCOUNT + s * 4) = 0;
     MEM8(PAUSED) = 0;

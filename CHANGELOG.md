@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.0-beta.4 (early beta)
+
+- Hold the left button to keep placing fences, fields, paths and farms
+- Fences, gates and wheat fields can be placed anywhere on land you have seen, no longer only within ten squares of a path
+- Fences and gates can stand right beside woods, water and rocks, and a fence that meets them, or another fence, at a corner is closed: no more gap for wolves and zombies
+- The small map shows the whole land, corners included, with a frame for what the screen shows; the mouse wheel over it brings back the near view
+- Right click while placing removes a fence, field, tree or other small thing for 25 gold, and placing goes on
+- Trees, mushrooms and your own small things in the way of a building are cleared by themselves, for 25 gold each
+- Delete kills the chosen villagers at once, or removes the building or fence clicked last
+- A click on the small map sends the chosen villagers there, with either button
+- New to build: the campfire, for 150 gold
+- Restored cut content, found unused in the game's files, for Quick Play and multiplayer battles: a stone wall, stone arch, bridge, stone tower, thumper, trebuchet and ballista, and with disasters a walking tree, a bomber, a plague crate, a cloud of fire, a fire bombing and an earthquake. The option **Cut content** is off, on or with disasters; when buildings are unlocked step by step, it comes last
+- Way-finding made anew: the quickest way over the whole map, paths are used, nobody squeezes past corners, and who cannot get there goes as near as possible
+- Fixed: in Quick Play and multiplayer battles the game could crash when somebody died in view
+- Fixed: in multiplayer, prices and taxes set on the cash page counted only on one's own computer, and the game had to be put back in step
+
 ## 0.1.0-beta.3 (early beta)
 
 - Fixed: zoomed out, people and animals in the lower part of the map stood still or were not drawn until the zoom was changed

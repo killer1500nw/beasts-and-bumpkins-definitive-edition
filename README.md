@@ -50,8 +50,11 @@ No emulator, no CD in the drive, no installer.
 
 - **Multiplayer**: two to four players, on one network or over the internet: battles from opposite corners of a large field, alone, in teams or together against the computer, and the missions as a co-op story
 - **Quick Play**: a single-player battle against one to three computer villages, with its own [options](#quick-play) for the fight, the goal and the land
+- **Restored cut content**: a stone tower, trebuchet, ballista, walking tree, bomber, bridges, an earthquake and more, left unfinished in the game's files in 1997, now work in Quick Play and multiplayer battles. [All of it](#cut-content), and how to turn it off
 - **Lands with names**: every map is made anew, and its name brings the same one back
 - **Native Linux version**, made with the Steam Deck in mind: no Proton, and all of it works by controller
+- **Easier building**: hold the button to keep placing fences and fields, trees and mushrooms in the way are cleared by themselves, right click takes a small thing away again
+- **Better way-finding**: villagers take the quickest way over the whole map, use your paths, and go as near as they can when there is no way
 - **Unit groups**: Ctrl + 1 makes a group, 1 chooses it, 1 twice goes there
 - **Widescreen**: 16:9, 16:10, 21:9 or the original 4:3, with mouse wheel zoom
 - **Modern controls**: left click chooses, right click gives orders; WASD, keyboard shortcuts, Xbox controller. The 1997 mouse is still there as an option
@@ -111,8 +114,13 @@ Save states move between the Windows and Linux versions, and both can play toget
 | Key | Does |
 |---|---|
 | Left click | chooses a villager, building or thing; drag for several; empty ground lets go |
-| Right click | the order: walk, work, pick up, attack; cancels while placing a building |
+| Right click | the order: walk, work, pick up, attack |
+| Hold left while placing | goes on placing fences, fields, paths and farms along the way |
+| Right click while placing | removes the fence, field, tree or other small thing there for 25 gold; on empty ground it cancels |
+| Click on the small map | the chosen villagers go there; with nobody chosen, the view does |
+| Delete | kills the chosen villagers, or removes the building or fence clicked last. At once, and nothing is paid back |
 | W A S D, arrow keys | scroll the map |
+| Mouse wheel over the small map | the whole land, or only what is near |
 | Mouse wheel, Page Up / Page Down | zoom |
 | F, H, C | place a wheat field, a peasant hut, a chicken |
 | G | speed up: the next game speed: 50, 100, 150, 200, 300, 400%, then back to 100% |
@@ -142,7 +150,42 @@ A battle for one player, straight from the main menu. Pick a line to change it; 
 | Fight | one, two or three enemies; two or three who are allies; two with an ally on your side |
 | To win, computers | as in a [multiplayer battle](#multiplayer) |
 | The land | see [below](#the-land) |
-| More options | gold, people to begin with, buildings, illness, and whether unseen land is dark |
+| More options | gold, people to begin with, buildings, cut content, illness, and whether unseen land is dark |
+
+### Cut content
+
+This edition **restores cut content**: things the makers left in the game's files,
+some of them half finished, that no mission ever used. What was missing has been
+filled in, so how they behave is partly our guess. They are only in Quick Play and
+multiplayer battles; the missions stay as they were. In multiplayer the host
+decides for everybody.
+
+The option **Cut content**, under *More options*, is *Off*, *On* or *With
+disasters*. With **Buildings** on *Step by step*, cut content comes last, once
+everything else is unlocked. On *Simple only* there are no
+tower, thumper, trebuchet and ballista.
+
+| On | Gold | |
+|---|---|---|
+| Stone wall | 200 | like a fence: hold the button to draw it |
+| Stone arch | 200 | an ornament |
+| Bridge | 400 a square | goes over water, from the shore on: hold the button to draw it. Everybody can walk over it |
+| Stone tower | 3000 | shoots at enemies within nine squares by itself |
+| Thumper | 3000 | pounds the ground and hurts enemies and their buildings within four squares |
+| Trebuchet | 2500 | choose it and right click, to drive there or to attack |
+| Ballista | 2500 | stands where it is built. A click turns it, Ctrl + click shoots, and then a villager comes to load it again. The bolt flies about twelve squares and wounds everybody in its way, your own people too, but no buildings |
+
+| With disasters, also | Gold | |
+|---|---|---|
+| Walking tree | 1000 | wanders about and eats enemy villagers it finds; it leaves your own alone |
+| Bomber | 2000 | a man with a bomb. Send him to the enemy: beside a foe or their building he blows up, with everybody around him |
+| Plague crate | 800 | its green gas makes everybody near it ill, and most of them die, your own people too: put it far from home, where the enemy has to pass. Not within fourteen squares of an enemy building |
+| Cloud of fire | 600 | sets fire to what is below it |
+| Fire bombing | 1000 | eight bombs from the sky |
+| Earthquake | 5000 | deadly near the middle, and it wrecks buildings; at the edge, seven squares away, some survive |
+
+The last three can be sent anywhere on land you have seen, and spare nobody, your
+own people included. Delete removes a building clicked before.
 
 ### The land
 

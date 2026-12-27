@@ -203,6 +203,7 @@ static void opt_save(void) {
     present_ini_set_int("game", "map_width", g_opt.width);
     present_ini_set_int("game", "right_click_acts", g_opt.mouse);
     present_ini_set_int("game", "group_tabs", g_opt.groups);
+    present_ini_set_int("game", "whole_small_map", g_opt.land);
     present_ini_set_int("game", "language", g_opt.language);
     present_ini_set_int("game", "skip_intro", g_opt.skip_intro);
 }
@@ -217,9 +218,12 @@ static void opt_load(void) {
     g_opt.width = clampi(present_ini_int("game", "map_width", BB_WIDTH), 640, 1120);
     g_opt.mouse = present_ini_int("game", "right_click_acts", 1) != 0;
     g_opt.groups = present_ini_int("game", "group_tabs", 1) != 0;
+    g_opt.land = present_ini_int("game", "whole_small_map", 1) != 0;
     g_opt.language = clampi(present_ini_int("game", "language", 0), 0, 4);
     g_opt.skip_intro = present_ini_int("game", "skip_intro", 0) != 0;
 }
+
+void opt_land(int whole) { if (g_opt.land != whole) { g_opt.land = whole; opt_save(); } }
 
 /* The next speed up or down; round again from the fastest to 100%, if so asked. */
 static const int k_speed[] = { 50, 100, 150, 200, 300, 400 };
@@ -595,6 +599,7 @@ static void menu_place(void) {
 static void saw_message(const MSG* m) {
     if (m->hwnd != g_wnd) return;
     if (m->message == WM_KEYDOWN || m->message == WM_KEYUP) { wasd_key(m); ui_key(m); }
+    build_button(m);
     if (m->message >= WM_MOUSEFIRST && m->message <= WM_MBUTTONDBLCLK && hs->mode_w) {
         int x = (short)LOWORD(m->lParam), y = (short)HIWORD(m->lParam);
         if (!g_headless) {
@@ -884,6 +889,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--battle-map") && v) g_battle_map = argv[++i];
         else if (!strcmp(a, "--wizard")) g_test_wizard = 1;
         else if (!strcmp(a, "--quick") && v) g_quick_seed = atoi(argv[++i]);
+        else if (!strcmp(a, "--build") && v) g_test_build = argv[++i];
         else if (!strcmp(a, "--tiles") && v) g_test_tiles = clampi(atoi(argv[++i]), 0, 64);
         else if (!strcmp(a, "--watchdog") && v) g_watchdog_s = strtoul(argv[++i], NULL, 0);
         else if (!strcmp(a, "--skip-intro")) g_opt.skip_intro = 1;

@@ -35,6 +35,12 @@ void net_main_loop(void);                 /* each turn of the main loop, where s
 void net_state_going(void);               /* before a state is saved ... */
 void net_state_back(int loaded);          /* ... and after one is saved (0) or loaded (1) */
 
+/* Orders of ours beside the game's: +0 the kind, +4 whose, the rest from +5 on (build.c, and net.c for the click). */
+enum { ORDER_CLICK = 200, ORDER_BUILD, ORDER_CLEAR, ORDER_REMOVE, ORDER_RATE, ORDER_BOLT };
+void net_post(const uint8_t* order);      /* 16 bytes, to be sent */
+int  build_order_ok(const uint8_t* m);
+void build_order(const uint8_t* m);
+
 void net_ending(void);
 const uint8_t* flag_of(int p);
 

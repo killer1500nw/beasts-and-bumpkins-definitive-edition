@@ -75,6 +75,7 @@ typedef struct {
     int cheats, language, skip_intro;
     int mouse;                            /* left chooses, right does; 0: as in 1997 */
     int groups;                           /* their tabs under the bar */
+    int land;                             /* the small map shows all of it */
     int width;                            /* of the map; 640 is the original's (dd_view) */
 } bb_options;
 extern bb_options g_opt;
@@ -116,6 +117,10 @@ LPARAM dd_unscale(LPARAM l);
 void pace_compose(void);
 uint32_t bb_big(uint32_t v);              /* from the screen to the zoomed map */
 int  dd_panel(int x, int y, int way);      /* over a build panel wider than the screen: turns it, and says so */
+void dd_tile(int x, int y, int w, int h, int back);     /* what is around a tile: 0 is kept, 1 put back */
+void dd_grass(int x, int y, int w, int h);   /* on a tile being drawn */
+int  dd_over_land(int x, int y);          /* on the small map */
+void opt_land(int whole);                 /* host.c */
 int  dd_over(int x, int y);               /* on something that lies over the map */
 void guest(recomp_func_t fn, uint32_t ecx, int n, const uint32_t* args);   /* one of the game's functions */
 
@@ -139,6 +144,18 @@ int  wasd_ok(void);
 void note(const char* s);
 long     dd_frames(void);
 void     dd_shot(const char* path);
+
+/* build.c */
+void build_button(const MSG* m);
+void build_tick(int mx, int my);
+int  build_right(int mx, int my);
+void build_pick(uint32_t o);
+void build_delete(void);
+extern const char* g_test_build;          /* --build T,X,Y@MS/...: what is ordered then, to test */
+int  build_ballista(void);                /* a click on one's own: it turns, or with Ctrl shoots */
+void build_list(uint32_t block);
+int  quick_all(uint32_t block);           /* quick.c */
+void build_step(uint32_t ticks);         /* inside the world: what the cut things do by themselves */
 
 /* quick.c */
 extern int g_quick_seed;                  /* --quick N: the same field each time */

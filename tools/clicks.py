@@ -12,6 +12,11 @@ while t < end and len(o) < 200:
     elif k < .50:
         o += ['--drag', '200,60,760,400@%d' % t, '--rclick', '%d,%d@%d' % (random.randint(200, 800), random.randint(80, 400), t + 500)]; t += 500
     elif k < .70: o += ['--rclick', '%d,%d@%d' % (random.randint(200, 800), random.randint(80, 400), t)]
+    elif k < .76:                                        # hold to place, take one away again
+        x, y = random.randint(250, 600), random.randint(120, 330)
+        o += ['--click', '%d,445@%d' % (random.choice((185, 226, 267, 390)), t), '--drag', '%d,%d,%d,%d@%d' % (x, y, x + random.randint(-150, 200), y + random.randint(-60, 80), t + 300), '--rclick', '%d,%d@%d' % (x, y, t + 1300), '--rclick', '%d,%d@%d' % (random.randint(200, 800), random.randint(80, 400), t + 1600)]; t += 1700
+    elif k < .80: o += ['--key', 'DEL@%d' % t]
+    elif k < .83: o += [random.choice(('--click', '--rclick')), '%d,%d@%d' % (random.randint(20, 150), random.randint(50, 130), t)]
     else: o += ['--click', '%d,%d@%d' % (random.randint(190, 800), random.randint(60, 420), t)]
     t += random.randint(350, 700)
 print(' '.join(o))

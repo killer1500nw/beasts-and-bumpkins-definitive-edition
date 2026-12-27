@@ -68,7 +68,7 @@ uint32_t battle_team(uint32_t p) {        /* a friend is of the first village of
 }
 int battle_ok(const BattleSet* s) {
     if (s->way >= B_WAYS || s->level >= B_LEVELS || s->land >= B_LANDS || s->goal >= B_GOALS || s->gold > 3 || s->build >= B_BUILDS || s->sick > 2 || s->fog > 1) return 0;
-    if (s->wood > 3 || s->water > 3 || s->rock > 3 || s->wild > 1 || s->near_ > 1 || s->folk > 2) return 0;
+    if (s->wood > 3 || s->water > 3 || s->rock > 3 || s->wild > 1 || s->near_ > 1 || s->folk > 2 || s->cut > 2) return 0;
     for (int p = 0; p < 4; p++) if (s->who[p] > B_PERSON || s->team[p] > 3) return 0;
     for (int i = 0; i < MAPNAME; i++) { char c = s->map[i]; if (!c) break; if (i == MAPNAME - 1 || (c != ' ' && (c < 'A' || c > 'Z'))) return 0; }
     return 1;
@@ -581,6 +581,7 @@ void battle_step(void) {
     static const uint8_t sick[3] = { 0, 4, 15 };
     MEM8(0x5E5CC1) = sick[W->set.sick]; MEM8(0x5E5CC0) = W->set.build == B_SIMPLE ? 2 : 5;
     W->ticks++;
+    build_step(W->ticks);
     if (g_net_fall > 0 && W->ticks == (uint32_t)g_net_fall) quick_kill(1);
     if (g_net_fall == -1) { if (W->ticks == 300) W->ticks = 30 * MINUTE - 900; }      /* tests: the last seconds */
     else if (g_net_fall < 0 && W->ticks % 300 == 0) MEM32(BLOCK(1) + 0x4A) += (uint32_t)-g_net_fall;      /* tests: the second village grows rich */

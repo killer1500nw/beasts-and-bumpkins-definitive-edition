@@ -47,7 +47,8 @@ PATCHES = [
     (0x00429534, 'RECOMP_CALL', 'MEM32(esp + 4) -= bb_up; MEM32(esp + 12) -= bb_up; RECOMP_CALL'),
     (0x0042955C, 'RECOMP_CALL', 'MEM32(esp + 4) -= bb_up; MEM32(esp + 12) -= bb_up; RECOMP_CALL'),
     (0x00429589, 'RECOMP_CALL', 'MEM32(esp + 4) -= bb_up; MEM32(esp + 12) -= bb_up; RECOMP_CALL'),
-    (0x00405A13, 'RECOMP_CALL', 'MEM32(esp + 4) += bb_up; MEM32(0x4846BC) += bb_up; RECOMP_CALL', 'MEM32(0x4846BC) -= bb_up;'),
+    (0x004294E4, 'sub_0041D670', 'bb_land'), (0x00429610, 'sub_0041DD80', 'bb_land_at'),      # all of the land in it (ddraw.c)
+    (0x00405A13, 'sub_004295B0', 'bb_land_click'),
     # the build panel (ddraw.c): drawn into a strip of our own, over the map
     (0x0040BF43, 'RECOMP_CALL', 'bb_panel_begin(); RECOMP_CALL', 'bb_panel_end(0);'),
     (0x0041A742, 'RECOMP_CALL', 'bb_panel_end(esp); RECOMP_CALL'),
@@ -69,6 +70,9 @@ PATCHES = [
     (0x004520C5, 'ecx = MEM32', 'if (bb_path(esi, esp, eax, 1)) goto L_00452678; ecx = MEM32'),
     (0x00452678, 'SET_LO8(ecx', 'bb_path_check(esp); SET_LO8(ecx'),
     (0x004528D0, 'SET_LO8(eax', 'if (bb_path_clear(ecx, eax != 0)) goto L_00452986; SET_LO8(eax'),
+    (0x0043FB84, 'RECOMP_CALL', 'bb_path_new(); RECOMP_CALL'),
+    (0x0043FB91, 'SET_LO8(eax', '{ int y = bb_path_near(esi, esp + 0x1C); if (y >= 0) { SET_LO8(ebx, y); goto L_0043FC67; } } SET_LO8(eax'),
+    (0x00450528, 'MEM8(edi', 'if (bb_path_more(edi)) goto L_00450576; MEM8(edi'),
     # night and day: all the artwork's colors, without the pause
     (0x0043023B, 'eax = MEM32', 'bb_recolor(esi, esp, LO8(ebx)); goto L_0043027D; eax = MEM32'),
     # whoever is chosen: the face, and the spells' wheel
@@ -100,13 +104,31 @@ PATCHES = [
     *[(a, 'sub_0041CED0', 'bb_build_list') for a in (0x403FF0, 0x405127, 0x414BC8, 0x415D96, 0x41B0FF, 0x41B16C, 0x4269AD)],
     # the mouse (ui.c)
     (0x004057D6, 'sub_0041C490', 'bb_right_down'), (0x00405871, 'sub_00427810', 'bb_right_up'),
+    (0x00405876, '(uint8_t)(0)', '(uint8_t)(bb_kept())'),
+    # building (build.c)
+    (0x00405AA7, 'sub_00403950', 'bb_unmark'), (0x00405ACA, 'sub_004033F0', 'bb_can_build'), (0x00405C02, 'sub_0042E4E0', 'bb_build'),
+    (0x0040BC40, 'sub_00403950', 'bb_unmark'), (0x0040BC63, 'sub_004033F0', 'bb_mark'), (0x0040BC95, 'sub_00403950', 'bb_unmark'),
+    (0x00403539, 'sub_00433E20', 'bb_first_at'), (0x00403555, 'sub_00433F10', 'bb_next_at'),
+    # A path's neighbours are drawn anew, those past the edge of the land too: that broke the picture's address that comes next.
+    (0x004183ED, 'if (TEST_Z', 'if (MEM8(esp + 0x10) > 191 || MEM8(esp + 0x14) > 191) goto L_0041846A; if (TEST_Z'),
+    (0x00448F22, 'PUSH32(esp, 0x31u);', 'if (bb_spares(edi, esi)) goto L_004497A6; PUSH32(esp, 0x31u);'),
+    (0x004490DF, 'PUSH32(esp, 0x31u);', 'if (bb_spares(esi, edi)) goto L_004497A6; PUSH32(esp, 0x31u);'),
+    (0x00451346, 'sub_00421A80', 'bb_bridge_down'),
+    (0x0044B8D5, 'MEM8(esi + 0xF5) = ', 'bb_tower_shot(esi, edi); MEM8(esi + 0xF5) = '),
+    (0x004034FE, '/* test eax, 0x00020800u */', 'if (bb_edge(MEM8(esp + 0x34), eax)) goto L_00403509; /* test eax, 0x00020800u */'),
+    (0x004014E2, '_flag_a = (uint32_t)(LO8(ecx)) << 24;', 'if (bb_drives(MEM32(0x4EEB6C))) goto L_004014E7; _flag_a = (uint32_t)(LO8(ecx)) << 24;'),
+    (0x0044B66B, 'MEM32(eax + 0x72) = ecx;', 'bb_bolt(eax, ecx);'),
+    (0x00439E62, 'SET_LO8(ecx, LO8(eax));', 'SET_LO8(ecx, MEM8(edi + 0xD4) == 71 ? MEM8(edi + 0xE5) >> 5 : LO8(eax));'),
+    (0x004036EC, '/* test eax, eax */', 'if (eax && bb_far(MEM8(esp + 0x34))) goto L_0040393F; /* test eax, eax */'),
+    (0x00433C95, 'MEM16(ebp)', 'bb_price(ebx, ebp)'),
+    (0x0041A577, 'sub_0042FD90', 'bb_icon'), (0x0041A684, 'sub_0042FD90', 'bb_icon'),
     # playing together (net.c)
     (0x0040B3E8, 'sub_004012B0', 'bb_net_mission'), (0x0040B53F, 'sub_0040CD60', 'bb_net_step'),
     (0x0040B55B, 'sub_004347E0', 'bb_net_objects'), (0x0040B577, 'sub_004012E0', 'bb_net_ready'),
     (0x0040B5B7, 'sub_004012F0', 'bb_net_exec'), (0x0040B5C1, 'sub_004012B0', 'bb_net_send'),
     (0x0040B605, 'sub_004012E0', 'bb_net_ready'), (0x004347BF, 'sub_00449C50', 'bb_net_object'),
     (0x004013AF, 'sub_004013D0', 'bb_net_order'), (0x00422679, 'sub_004013D0', 'bb_net_script'),
-    (0x00405C02, 'sub_0042E4E0', 'bb_net_build'), (0x00405726, 'sub_00420CC0', 'bb_left_up'), (0x00464D5A, 'sub_0046BE20', 'bb_net_sound_rand'),
+    (0x00405726, 'sub_00420CC0', 'bb_left_up'), (0x00464D5A, 'sub_0046BE20', 'bb_net_sound_rand'),
     (0x0040CDEB, 'sub_004202C0', 'bb_net_events'),
     *[(a, 'sub_00427560', 'bb_choose') for a in (0x420E89, 0x42799E, 0x427FB0, 0x434C67, 0x434D07, 0x434DB0)],     # no more than there is room for
     (0x00403EFE, 'sub_00427880', 'bb_group_set'), (0x00403F16, 'sub_00427930', 'bb_group_add'), (0x00403F45, 'sub_0041AD70', 'bb_group_stay'),
@@ -127,7 +149,7 @@ PATCHES = [
 ]
 
 
-NET = 'void bb_choose(void); void bb_group_set(void); void bb_group_add(void); void bb_group_stay(void); void bb_group_pick(void); uint32_t bb_talk(uint32_t, uint32_t); uint32_t bb_answer(uint32_t); void bb_net_hover(void); void bb_net_hover1(void); void bb_again(void); void bb_after(void); void bb_build_list(void); void bb_net_mission(void); void bb_net_click(void); void bb_net_step(void); void bb_net_objects(void); void bb_net_ready(void); void bb_net_exec(void); void bb_net_send(void); void bb_net_object(void); void bb_net_order(void); void bb_net_script(void); void bb_net_build(void); void bb_net_sound_rand(void); void bb_net_events(void); void bb_net_voice(void); void bb_net_line(void); void bb_net_noise(void); uint32_t bb_me(void); uint32_t bb_my_block(void); uint32_t bb_fog(uint32_t); void bb_computer(void); void bb_target(void); uint32_t bb_team(uint32_t); uint32_t bb_lines_up(void);\n'
+NET = 'void bb_tower_shot(uint32_t, uint32_t); int bb_spares(uint32_t, uint32_t); void bb_bridge_down(void); void bb_bolt(uint32_t, uint32_t); int bb_drives(uint32_t); void bb_land(void); void bb_land_at(void); int bb_far(uint32_t); int bb_edge(uint32_t, uint32_t); void bb_land_click(void); uint32_t bb_kept(void); uint32_t bb_price(uint32_t, uint32_t); void bb_can_build(void); void bb_build(void); void bb_mark(void); void bb_unmark(void); void bb_first_at(void); void bb_next_at(void); void bb_icon(void); void bb_choose(void); void bb_group_set(void); void bb_group_add(void); void bb_group_stay(void); void bb_group_pick(void); uint32_t bb_talk(uint32_t, uint32_t); uint32_t bb_answer(uint32_t); void bb_net_hover(void); void bb_net_hover1(void); void bb_again(void); void bb_after(void); void bb_build_list(void); void bb_net_mission(void); void bb_net_click(void); void bb_net_step(void); void bb_net_objects(void); void bb_net_ready(void); void bb_net_exec(void); void bb_net_send(void); void bb_net_object(void); void bb_net_order(void); void bb_net_script(void); void bb_net_sound_rand(void); void bb_net_events(void); void bb_net_voice(void); void bb_net_line(void); void bb_net_noise(void); uint32_t bb_me(void); uint32_t bb_my_block(void); uint32_t bb_fog(uint32_t); void bb_computer(void); void bb_target(void); uint32_t bb_team(uint32_t); uint32_t bb_lines_up(void);\n'
 
 
 def patch():
@@ -150,12 +172,12 @@ def patch():
     for f, text in files.items():
         if '/*BB*/' in text and 'extern uint32_t bb_extra' not in text:
             i = text.index('\n', text.rfind('#include')) + 1
-            text = text[:i] + ('extern uint32_t bb_extra, bb_up; void bb_bar_begin(int); void bb_bar_end(int); void bb_bar_at(uint32_t); void bb_bar_money(void); int bb_path(uint32_t, uint32_t, uint32_t, int); void bb_path_check(uint32_t); int bb_path_clear(uint32_t, int); void bb_recolor(uint32_t, uint32_t, uint32_t); void bb_land_begin(void); void bb_land_end(void);\n'
+            text = text[:i] + ('extern uint32_t bb_extra, bb_up; void bb_bar_begin(int); void bb_bar_end(int); void bb_bar_at(uint32_t); void bb_bar_money(void); int bb_path(uint32_t, uint32_t, uint32_t, int); void bb_path_check(uint32_t); int bb_path_clear(uint32_t, int); void bb_path_new(void); int bb_path_near(uint32_t, uint32_t); int bb_path_more(uint32_t); void bb_recolor(uint32_t, uint32_t, uint32_t); void bb_land_begin(void); void bb_land_end(void);\n'
                 'void bb_panel_begin(void); void bb_panel_end(uint32_t); uint32_t bb_panel_x(uint32_t); uint32_t bb_panel_y(uint32_t);\n'
                 'uint32_t bb_panel_side(void); void bb_face_begin(void); void bb_face_end(uint32_t); void bb_face_click(void);\n'
                 'void bb_bar_food(void); void bb_bar_hint(void); void bb_jobs_draw(void); void bb_wheel_hint(void); uint32_t bb_wheel_down(void); void bb_left_up(void); void bb_right_down(void); void bb_right_up(void); void bb_menu_page(void); void bb_menu_pick(void);\n'
                 'extern uint32_t bb_map_w, bb_map_h, bb_map_top, bb_held[6]; uint32_t bb_map_deep(void); uint32_t bb_big(uint32_t); uint32_t bb_small(uint32_t); uint32_t bb_scroll(uint32_t); void bb_map_pass(void); void bb_box_begin(uint32_t);\n') + text[i:]
-        if re.search(r'bb_(choose|computer|target|net_|group_|me|my|fog|team|lines)', text) and NET not in text:
+        if re.search(r'bb_(bolt|tower_shot|spares|bridge_down|drives|far|edge|land_click|kept|price|can_build|build|mark|unmark|first_at|next_at|icon|choose|computer|target|net_|group_|me|my|fog|team|lines)', text) and NET not in text:
             i = text.index('\n', text.rfind('#include')) + 1
             text = text[:i] + NET + text[i:]
         if text != open(f, encoding='utf-8', newline='').read():

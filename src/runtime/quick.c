@@ -92,13 +92,20 @@ void bb_after(void) {                       /* won or lost, and the ending has b
     g_title = 1;
     g_esp += 4;
 }
+static const uint8_t k_all[] = { 0x71, 0x7B, 0x6F, 0x75, 0x4E, 0x77, 0x82, 0xAA, 0x76, 0xCE, 0x7E, 0x7C, 0x5E, 0x9B, 0xE1, 0xD0, 0x92, 0x7F, 0xAF, 0x97, 0x99, 0x9E, 0x24, 0x5D };
+/* Whether all is unlocked that this battle ever lets one build. */
+int quick_all(uint32_t block) {
+    for (size_t i = 0; i < sizeof k_all; i++)
+        if (MEM8(0x663538 + 914 * k_all[i] + 0x38D) <= MEM8(0x5E5CC0) && !memchr(PTR(block + 0x27E), k_all[i], MEM8(block + 0x2BE))) return 0;
+    return 1;
+}
 void bb_build_list(void) {
-    static const uint8_t all[] = { 0x71, 0x7B, 0x6F, 0x75, 0x4E, 0x77, 0x82, 0xAA, 0x76, 0xCE, 0x7E, 0x7C, 0x5E, 0x9B, 0xE1, 0xD0, 0x92, 0x7F, 0xAF, 0x97, 0x99, 0x9E, 0x24, 0x5D };
     uint32_t b = g_ecx;
     sub_0041CED0();
-    if (!(quick_on() || (battle_on() && battle_set()->build == B_ALL)) || MEM32(b + 0x44) != 1) return;
-    memcpy(PTR(b + 0x27E), all, sizeof all);
-    MEM8(b + 0x2BE) = sizeof all;
+    if (!(quick_on() || (battle_on() && battle_set()->build == B_ALL)) || MEM32(b + 0x44) != 1) { build_list(b); return; }
+    memcpy(PTR(b + 0x27E), k_all, sizeof k_all);
+    MEM8(b + 0x2BE) = sizeof k_all;
+    build_list(b);
 }
 
 /* After each step: who is left. */

@@ -4,6 +4,7 @@
  * Shortcuts: F a wheat field, H a peasant hut, C a chicken, G the game's speed
  * (+ and - too), Home or V the own village,
  * 1 to 9 and 0 a group of villagers (see there),
+ * Delete removes what is chosen (build.c),
  * the mouse's wheel or Page Up and Page Down how far out the map is seen from. And with the mouse the left button
  * chooses, or lets go on bare ground, and the right one gives the order whose
  * sign the pointer shows.
@@ -22,7 +23,7 @@ void bb_net_click(void);
 
 /* ---- keys: seen where messages are, done at the main loop's next turn ---- */
 
-enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN };
+enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN, K_DELETE };
 static volatile LONG g_keys, g_wheel;
 
 void ui_wheel(int delta) { if (wasd_ok()) InterlockedExchangeAdd(&g_wheel, delta); }
@@ -31,7 +32,7 @@ void ui_key(const MSG* m) {
     static const struct { uint8_t vk, what; } k[] = {
         { 'F', K_WHEAT }, { 'H', K_HUT }, { 'C', K_CHICKEN }, { 'G', K_SPEED }, { VK_HOME, K_HOME }, { 'V', K_HOME },
         { VK_ADD, K_FASTER }, { VK_OEM_PLUS, K_FASTER }, { VK_SUBTRACT, K_SLOWER }, { VK_OEM_MINUS, K_SLOWER },
-        { VK_NEXT, K_OUT }, { VK_PRIOR, K_IN } };
+        { VK_NEXT, K_OUT }, { VK_PRIOR, K_IN }, { VK_DELETE, K_DELETE } };
     if (m->message != WM_KEYDOWN || m->lParam & (1 << 30) || !wasd_ok() || GetKeyState(VK_CONTROL) < 0) return;
     for (int i = 0; i < (int)(sizeof k / sizeof k[0]); i++) if (m->wParam == k[i].vk) InterlockedOr(&g_keys, 1 << k[i].what);
 }
@@ -178,10 +179,11 @@ static const struct { const char* ini; const char* name; int at, n, first; const
     { "rock", "ROCKS", offsetof(BattleSet, rock), 4, 0, { "NONE", "FEW", "SOME", "MANY" } },
     { "wild", "CORNERS", offsetof(BattleSet, wild), 2, 0, { "ALL ALIKE", "ALL DIFFERENT" } },
     { "near", "VILLAGES", offsetof(BattleSet, near_), 2, 0, { "FAR APART", "CLOSE TOGETHER" } },
-    { "folk", "PEOPLE", offsetof(BattleSet, folk), 3, 0, { "A FEW", "MORE", "MANY" } } };
+    { "folk", "PEOPLE", offsetof(BattleSet, folk), 3, 0, { "A FEW", "MORE", "MANY" } },
+    { "cut", "CUT CONTENT", offsetof(BattleSet, cut), 3, 1, { "OFF", "ON", "WITH DISASTERS" } } };
 enum { OPTS = sizeof k_option / sizeof k_option[0], WAY = 0, LAND = 2, WOOD = 8, NONE = 255 };
 /* What is on which page, from its first line on. */
-static const uint8_t k_battle[] = { 0, 1, 3, 4, 13, 5, 6, 7, NONE }, k_more[] = { 4, 13, 5, 6, 7, NONE }, k_lands[] = { LAND, 8, 9, 10, 11, 12, NONE };
+static const uint8_t k_battle[] = { 0, 1, 3, 4, 13, 5, 14, 6, 7, NONE }, k_more[] = { 4, 13, 5, 14, 6, 7, NONE }, k_lands[] = { LAND, 8, 9, 10, 11, 12, NONE };
 static const uint8_t* page_options(uint32_t page) { return page == OPTIONS ? k_battle : page == MORE ? k_more : k_lands; }
 
 /* Quick Play's own: whom one fights says who is there and on which side. */
@@ -414,15 +416,18 @@ void ui_tick(int x, int y) {
     LONG turn = g_wheel / WHEEL_DELTA;       /* a fine wheel sends less than a notch at a time */
     if (turn) InterlockedExchangeAdd(&g_wheel, -turn * WHEEL_DELTA);
     if (turn && dd_panel(x, y, turn < 0 ? 1 : -1)) turn = 0;
+    if (turn && dd_over_land(x, y)) { opt_land(turn < 0); turn = 0; }
     if (g_keys & 1 << K_OUT) turn--;
     if (g_keys & 1 << K_IN) turn++;
     for (; turn; turn += turn < 0 ? 1 : -1) dd_zoom(turn < 0 ? 1 : -1, x, y);
+    build_tick(x, y);
     LONG k = InterlockedExchange(&g_keys, 0);
     if (!k || !wasd_ok()) return;
     int map = MEM32(0x48443C) == 0;
     if (k & 1 << K_WHEAT && map) place(0x4E, "Wheat can not be planted yet");
     if (k & 1 << K_HUT && map) place(0x71, "Peasant huts can not be built yet");
     if (k & 1 << K_CHICKEN && map) place(0x6F, "Chickens can not be bought yet");
+    if (k & 1 << K_DELETE && map) build_delete();
     if (k & 1 << K_SPEED) speed(1, 1);
     if (k & 1 << K_FASTER) speed(1, 0);
     if (k & 1 << K_SLOWER) speed(-1, 0);
@@ -439,8 +444,10 @@ static void let_go(void) { guest(sub_00427810, MEM32(0x4844A8), 0, NULL); }
 
 void bb_left_up(void) {
     uint32_t o = MEM32(TARGET);
+    if (build_ballista()) { RET(0, 0); return; }
     if (!g_opt.mouse || MEM32(0x484738) || MEM8(0x4843E8)) { bb_net_click(); return; }      /* Ctrl: attack, destroy */
     uint8_t type = o ? MEM8(o + 0xD4) : 0, kind = MEM8(KIND);
+    if (!MEM8(0x5C5B64)) build_pick(o);
     if (o && ((kind == 0x26 && type == 0xA9) || type == 0x46)) {     /* a gate opens, a sign turns */
         if (type == 0x46) MEM8(KIND) = 0x20;
         bb_net_click();
@@ -455,6 +462,23 @@ void bb_left_up(void) {
     RET(0, 0);
 }
 
+/* The map of the land: whoever is chosen goes there, with either button; with
+ * nobody chosen, or a building, the left one shows that place. */
+void bb_land_click(void) {
+    uint8_t n = ME ? CHOSEN : 0;
+    ARG(1) += bb_up; MEM32(0x4846BC) += bb_up;
+    if (n && !ours()) CHOSEN = 0;
+    sub_004295B0();
+    if (n) CHOSEN = n;
+    MEM32(0x4846BC) -= bb_up;
+}
+static int land_go(int x, int y) {
+    if (!MEM32(0x5EAC80) || MEM8(0x5EAC8D) || x >= 0xAC || y + (int)bb_up <= 0x30 || y + (int)bb_up >= 0x92) return 0;
+    uint32_t a[2] = { (uint32_t)y, (uint32_t)x };
+    if (ours()) guest(bb_land_click, 0x5EAC80, 2, a);
+    return 1;
+}
+
 static int g_closed;                      /* this press shut a building's card */
 void bb_right_down(void) { g_closed = MEM32(0x640CE8) != 0; sub_0041C490(); }
 
@@ -463,7 +487,9 @@ void bb_right_up(void) {                  /* let go again without having scrolle
     int x = (int)MEM32(0x4846B8), y = (int)MEM32(0x4846BC);
     if (!g_opt.mouse) { sub_00427810(); return; }
     RET(0, 0);
+    if (build_right(x, y)) return;
     if (MEM8(0x5C5B64) || MEM8(0x5E4740)) { MEM8(0x5E4740) = 0; return; }        /* not here after all */
+    if (!g_closed && !MEM32(0x48443C) && land_go(x, y)) return;
     if (g_closed || !me || !MEM8(me + 0x451) || MEM32(0x48443C) || dd_over(x, y)) return;
     uint32_t o = MEM32(0x553F90) + 314 * MEM32(me + 0x452);
     if (MEM8(o + 0xF7) != MEM8(0x4843F0) || MEM32(0x663578 + 914 * MEM8(o + 0xD4))) return;      /* not ours, or a building */

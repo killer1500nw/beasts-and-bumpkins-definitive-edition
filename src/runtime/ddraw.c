@@ -326,6 +326,27 @@ static uint8_t* kept(Kept* k, Pic a, int w, int h, int cols) {
     k->cols = cols; k->since = g_turn;
     return k->out;
 }
+void dd_grass(int x, int y, int w, int h) {
+    Surface* s = g_draw.s;
+    if (!g_draw.on || x < 0 || y < 0 || x + w > s->w || y + h > s->h) return;
+    colors_now();
+    uint8_t c[4] = { nearest(4, 76, 4), nearest(4, 76, 4), nearest(0, 64, 0), nearest(8, 88, 8) };
+    uint32_t r = 7;
+    for (int v = 0; v < h; v++) for (int u = 0; u < w; u++) { r = r * 1103515245u + 12345u; s->bits[(y + v) * s->pitch + x + u] = c[r >> 20 & 3]; }
+}
+/* A picture larger than its tile stays off the others: what is around is kept, and put back. */
+void dd_tile(int x, int y, int w, int h, int back) {
+    enum { SIDE = 120, W = 300, H = 300 };
+    static uint8_t held[H][W];
+    Surface* s = g_draw.s;
+    if (!g_draw.on || w + 2 * SIDE > W || h + 2 * SIDE > H) return;
+    for (int v = 0; v < h + 2 * SIDE; v++) for (int u = 0; u < w + 2 * SIDE; u++) {
+        int at = x + u - SIDE, row = y + v - SIDE;
+        if (at < 0 || row < 0 || at >= s->w || row >= s->h || (u >= SIDE && u < SIDE + w && v >= SIDE && v < SIDE + h)) continue;
+        uint8_t* d = &s->bits[row * s->pitch + at];
+        if (back) *d = held[v][u]; else held[v][u] = *d;
+    }
+}
 static void panel_put(void) {
     static Kept tile[TILES];
     const uint8_t* pic[TILES];
@@ -695,6 +716,73 @@ void bb_bar_at(uint32_t args) {
 /* The map of the land, drawn where the game has it but higher. */
 void bb_land_begin(void) { if (draw_begin()) g_draw.s->bits -= (int)bb_up * g_draw.s->pitch; }
 void bb_land_end(void) { if (g_draw.on) draw_end(); }
+
+/* All of it at once, so that every corner can be clicked; the game's own shows
+ * only what is near. The wheel over it changes that. A pixel right is 19/8 of a
+ * square's x - y, one down 19/4 of its x + y: the land's diamond is 160 by 80. */
+enum { LAND_X = 10, LAND_Y = 48, LAND_W = 160, LAND_H = 98 };
+int dd_over_land(int x, int y) {
+    return MEM32(0x5EAC80) && !MEM8(0x5EAC8D) && MEM32(G_MODE) == 2 && x < 0xAC && y + (int)bb_up > 0x30 && y + (int)bb_up < 0x92;
+}
+void bb_land(void) {
+    if (!g_opt.land || !g_draw.on) { sub_0041D670(); return; }
+    int cx = (int)ARG(1), cy = (int)ARG(2), snow = MEM32(0x484768) == 3 ? 0x100 : 0;
+    const uint8_t* cells = (const uint8_t*)PTR(0x559B60);
+    colors_now();
+    for (int y = LAND_Y; y < LAND_Y + LAND_H; y++) {
+        uint8_t* to = g_draw.s->bits + y * g_draw.s->pitch;
+        for (int x = LAND_X; x < LAND_X + LAND_W; x++) {
+            int n = 0, seen = 0, r = 0, g = 0, b = 0;
+            for (int i = 0; i < 4; i++) {                      /* the mean of what the pixel covers */
+                int u = (x - cx) * 19 / 8 + (i & 1), v = 192 + (y - cy) * 19 / 4 + (i & 2), px = (u + v) >> 1, py = (v - u) >> 1;
+                if (px < 1 || py < 1 || px > 190 || py > 190) continue;
+                n++;
+                const uint8_t* c = cells + (py * 192 + px) * 12;
+                uint32_t f = *(const uint32_t*)(c + 8);
+                if (!(f & 0x1800)) continue;
+                seen++;
+                uint8_t k = (uint8_t)((c[1] ? 0xC4 : MEM8(0x559250 + 4 * (c[0] + snow) + (i & 3))) + ((f & 0x1000) != 0));
+                r += g_lut[k] >> 16 & 255; g += g_lut[k] >> 8 & 255; b += g_lut[k] & 255;
+            }
+            to[x] = seen ? nearest(r / n, g / n, b / n) : 0;
+        }
+    }
+    for (int pass = 0; pass < 2; pass++)
+        for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) {
+            int ox = MEM8(o + 0xD8), oy = MEM8(o + 0xD9), type = MEM8(o + 0xD4);
+            uint32_t f = MEM32(0x559B68 + (uint32_t)(oy * 192 + ox) * 12);
+            uint32_t at[4] = { (uint32_t)(cx + (ox - oy) * 8 / 19), (uint32_t)(cy + (ox + oy - 192) * 4 / 19), 0, 1 };
+            if (pass) {                                        /* the places' names, over all else */
+                if (type != 98 || !(f & 0x800) || !MEM32(o + 0x3C)) continue;
+                int half = (int)strlen((const char*)PTR(MEM32(o + 0x3C))) * 2 + 3, x = (int)at[0];
+                if (x > LAND_X + LAND_W - half) x = LAND_X + LAND_W - half;
+                if (x < LAND_X + half) x = LAND_X + half;
+                uint32_t a[4] = { MEM32(o + 0x3C), (uint32_t)x, at[1] - 7, 1 };
+                guest(sub_00430560, 0x5C5B70, 4, a);
+            } else if (!(f & 0x4000) && (type == 103 || type == 104)) {
+                at[2] = type == 104 ? 5 : MEM8(o + 0xF7);
+                guest(sub_0042FD90, MEM32(0x6AFCFC), 4, at);
+            }
+        }
+    /* what the screen shows of it */
+    int mx = cx + ((int)MEM32(0x4846E4) - (int)MEM32(0x4846E8)) * 8 / 19, my = cy + ((int)MEM32(0x4846E4) + (int)MEM32(0x4846E8) - 192) * 4 / 19;
+    int w = (int)(bb_map_w / 2 / 40 * 8 / 19), h = (int)(bb_map_h / 2 / 20 * 4 / 19);
+    uint8_t white = nearest(255, 255, 255);
+    for (int y = my - h; y <= my + h; y++)
+        for (int x = mx - w; x <= mx + w; x++)
+            if ((y == my - h || y == my + h || x == mx - w || x == mx + w) && x >= LAND_X && y >= LAND_Y && x < LAND_X + LAND_W && y < LAND_Y + LAND_H)
+                g_draw.s->bits[y * g_draw.s->pitch + x] = white;
+    RET(0, 0);
+}
+/* The square that a click on it means. */
+void bb_land_at(void) {
+    if (!g_opt.land) { sub_0041DD80(); return; }
+    int u = ((int)MEM32(0x4846B8) - (int)ARG(0)) * 19 / 8, v = 192 + ((int)MEM32(0x4846BC) - (int)ARG(1)) * 19 / 4;
+    int x = (u + v) / 2, y = (v - u) / 2;
+    MEM8(ARG(4)) = (uint8_t)(x < 1 ? 1 : x > 190 ? 190 : x);
+    MEM8(ARG(5)) = (uint8_t)(y < 1 ? 1 : y > 190 ? 190 : y);
+    RET(0, 0);
+}
 
 /* Each turn: the panel out, and the spells' wheel in the corner. */
 int g_test_wizard;                       /* --wizard: whoever is chosen is one, with every spell */
