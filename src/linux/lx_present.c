@@ -47,6 +47,12 @@ static void remember_place(void) {
     SDL_GetWindowSize(g_win, &w, &h);
     present_save_place(x, y, w, h);
 }
+/* SteamOS has no 32-bit libXi, and SDL 2.26 asks it for the pointer without
+ * looking whether it is there: whatever moved the pointer ended the program.
+ * With an answer of "none" it moves it the plain X11 way. */
+extern int (*X11_XIGetClientPointer)(void* display, unsigned long window, int* device) __attribute__((weak));
+static int no_pointer(void* display, unsigned long window, int* device) { (void)display; (void)window; *device = 0; return 0; }
+static void no_xinput(void) { if (&X11_XIGetClientPointer && !X11_XIGetClientPointer) X11_XIGetClientPointer = no_pointer; }
 static int on_deck(void) { const char* s = getenv("SteamDeck"); return (s && *s == '1') || getenv("GAMESCOPE_WAYLAND_DISPLAY") != NULL; }
 int lx_width(void) { const char* s = getenv("SteamDeck"); return s && *s == '1' ? 768 : 856; }      /* a Deck's screen is 16:10 */
 int lx_window_open(void) {
@@ -64,6 +70,7 @@ int lx_window_open(void) {
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");                  /* a Steam Controller without Steam */
     if (SDL_InitSubSystem(SDL_INIT_VIDEO)) { fprintf(stderr, "[window] %s\n", SDL_GetError()); return 0; }
+    no_xinput();
     if (SDL_GetDisplayUsableBounds(0, &a)) a = (SDL_Rect){ 0, 0, 1280, 800 };
     if (!present_saved_place(&x, &y, &w, &h)) { h = a.h * 85 / 100; w = h * 16 / 10; if (w > a.w) w = a.w, h = w * 10 / 16; x = y = SDL_WINDOWPOS_CENTERED; }
     if (on_deck()) g_present.fullscreen = 1;

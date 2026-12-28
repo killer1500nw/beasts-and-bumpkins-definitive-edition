@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- Fixed: on the Steam Deck, and on any Linux without the 32-bit `libXi`, a right click on the map could end the game. It happened when the game was started through RecompLauncher
+- Fixed: a fire that was built came with a hut and four villagers. In 1997 a fire was only ever made for a new village, which starts with them
+- Does not play together with 1.1.0 or older: everybody needs this version
+
 ## 1.1.0
 
 - **Achievements**, shown and kept by RecompLauncher: one for each of the 30 missions and eight more. They are in the program, but appear only once the list has been accepted there; without the launcher nothing changes. [The list](docs/achievements.json)

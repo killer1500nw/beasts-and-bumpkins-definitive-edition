@@ -155,6 +155,9 @@ static void shaded(void) { if (cut_on()) for (int i = 0; i < SHADES; i++) if (ME
 static int bare(uint32_t t) { return t == FIRE || (cut_on() && (t == CRATE || t == BOMBS || t == CLOUD || t == QUAKE || t == BOMBER || t == BREEDER)); }
 static void fire_square(uint32_t t, int on) { MEM32(FOOT(t) + 4 * 60) = (uint32_t)on; if (t == FIRE) MEM32(TYPE(FIRE) + 0x382) = !on; }
 uint32_t bb_price(uint32_t type, uint32_t at) { return type == FIRE && !g_buying ? 0 : MEM16(at); }
+/* In 1997 a fire was a new village: with it came a hut and four people (0x436EC8).
+ * Not with one that is built. */
+int bb_only_fire(void) { return g_buying; }
 static uint32_t add(uint32_t block, uint32_t n, uint8_t t) {
     if (n >= 60 || memchr(PTR(block + 0x27E), t, n)) return n;
     MEM8(block + 0x27E + n) = t;
