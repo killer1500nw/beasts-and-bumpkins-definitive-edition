@@ -1,3 +1,6 @@
 [submodule "third_party/pcrecomp"]
 	path = third_party/pcrecomp
 	url = https://github.com/sp00nznet/pcrecomp
+[submodule "third_party/recomp-achievements"]
+	path = third_party/recomp-achievements
+	url = https://github.com/elripalda/RecompAchievements

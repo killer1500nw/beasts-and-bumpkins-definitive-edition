@@ -8,6 +8,7 @@
  * the window handle, the DirectDraw function tables, open files, the clock.
  */
 #include "bb.h"
+#include "battle.h"
 #include <compressapi.h>
 #include <string.h>
 #include <stdlib.h>
@@ -112,6 +113,8 @@ int state_load(const char* path) {
         clock_resync();
         dd_present();
     }
+    if (ok) battle_older();
+    if (ok) ach_other();
     for (int i = 0; i < 12; i++) free(mem[i]);
     fprintf(stderr, "[state] %s %s\n", ok ? "loaded" : "could not load", path);
     return ok;

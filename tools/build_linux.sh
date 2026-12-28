@@ -9,7 +9,7 @@
 set -e
 cd "$(dirname "$0")/.."
 SDL=${SDL:-/opt/sdl} OPT=${OPT:--O0} O=${OBJ:-build/linux/obj} OUT=${OUT:-build/linux/bumpkins} JOBS=${JOBS:-$(nproc)}
-PC=third_party/pcrecomp/runtime
+PC=third_party/pcrecomp/runtime ACH=third_party/recomp-achievements/sdk
 [ -f src/recomp/gen/recomp_dispatch.c ] || { echo "First python3 run_lift.py, with your BEASTS.EXE in game"; exit 1; }
 [ -x "$SDL/bin/sdl2-config" ] || { echo "No SDL2 in $SDL (see the head of this script)"; exit 1; }
 mkdir -p "$O" "$(dirname "$OUT")"
@@ -20,8 +20,9 @@ export C="gcc -m32 -std=gnu11 -msse2 -mfpmath=sse -fwrapv -fno-strict-aliasing -
  -Wall -Werror=implicit-function-declaration -Wno-unknown-pragmas -Wno-return-type -Wno-stringop-truncation -Wno-missing-braces -Wno-parentheses \
  -Wno-pointer-sign -Wno-misleading-indentation -Wno-format-truncation \
  -D_FILE_OFFSET_BITS=64 -DRECOMP_RETADDR=0u -DBB_VERSION=\"$VERSION\" -DRECOMP_FLAT_MEMORY -DRECOMP_LOCAL_REGS \
- -I$O -Isrc/linux/include -Isrc/runtime -Isrc/recomp/gen -I$PC/native32 -I$PC/recomp32 -I$PC -Isrc/linux"
-job() { echo "$1|$2|$3"; }                 # object | source | its own flags; only what is out of date
+ -I$O -Isrc/linux/include -Isrc/runtime -Isrc/recomp/gen -I$PC/native32 -I$PC/recomp32 -I$PC -Isrc/linux -I$ACH/include"
+export A="gcc -m32 -std=gnu11 -fno-pie -DRC_DISABLE_LUA -I$ACH/include -I$ACH/third_party/rcheevos/include -I$ACH/third_party/rcheevos/src -I$ACH/third_party/cjson"      # achievements: for Linux as it is
+job() { echo "$1|$2|$3|$4"; }                 # object | source | its own flags; only what is out of date
 want() { [ ! -f "$O/$1.o" ] || [ "$2" -nt "$O/$1.o" ] || [ -n "$(find src/linux src/runtime src/recomp/gen "$O/build_id.h" -name '*.h' -newer "$O/$1.o" | head -1)" ]; }
 {
     for f in src/runtime/*.c; do n=rt_$(basename $f .c); want $n $f && job $n $f "-O2 -malign-double"; done
@@ -29,8 +30,9 @@ want() { [ ! -f "$O/$1.o" ] || [ "$2" -nt "$O/$1.o" ] || [ -n "$(find src/linux 
     want present $PC/present/present.c && job present $PC/present/present.c "-O2 -D_CRT_SECURE_NO_WARNINGS -include lx_fopen.h"
     want trace $PC/recomp32/recomp_trace.c && job trace $PC/recomp32/recomp_trace.c -O2
     for f in src/recomp/gen/recomp_*.c; do n=$(basename $f .c); [ $n != recomp_part ] && want g_$n $f && job g_$n $f "$OPT -w"; done
+    for f in $ACH/src/*.c $ACH/third_party/cjson/cJSON.c $ACH/third_party/rcheevos/src/{runtime,util}/*.c; do n=ach_$(basename $f .c); want $n $f && job $n $f "-O2 -w" lib; done
     true
-} | O=$O xargs -r -d '\n' -P "$JOBS" -I{} bash -c 'IFS="|" read -r n f x <<< "$1"; $C $x -c $f -o $O/$n.tmp && mv $O/$n.tmp $O/$n.o' _ {}
+} | O=$O xargs -r -d '\n' -P "$JOBS" -I{} bash -c 'IFS="|" read -r n f x lib <<< "$1"; c=$C; [ -z "$lib" ] || c=$A; $c $x -c $f -o $O/$n.tmp && mv $O/$n.tmp $O/$n.o' _ {}
 # Above the game's own addresses, and never moved: its pointers are 32-bit and its image lies at 0x400000.
 gcc -m32 -no-pie -Wl,-Ttext-segment=0x60000000 -Wl,-z,noexecstack -o "$OUT" "$O"/*.o "$SDL/lib/libSDL2.a" -lm -ldl -lpthread -lrt
 strip -o "$OUT.small" "$OUT"

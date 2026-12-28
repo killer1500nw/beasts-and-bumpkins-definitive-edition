@@ -274,6 +274,7 @@ static void do_states(void) {
     if (n > 0) net_state_going();
     int ok = n > 0 ? state_save(p) : state_load(p);
     if (n > 0 || ok) net_state_back(n < 0);
+    if (n < 0 && ok) ach_casual("save_state");
     _snprintf(s, sizeof s, n > 0 ? ok ? "state %d saved" : "state %d could not be saved" : ok ? "state %d loaded" : "no state %d to load", abs(n));
     note(s);
 }
@@ -620,7 +621,7 @@ static void saw_message(const MSG* m) {
 /* The game polls for messages without ever waiting, so this is where each turn
  * of its loop begins: the pad, the settings, and a short rest when idle. */
 static void shim_PeekMessageA(void) {
-    if (g_cur_func == MAIN_LOOP && MEM32(G_MODE)) { if (g_easy_log) easy_tell(); do_net(); do_states(); if (options_language()) ui_page_fresh(); net_main_loop(); ui_tick(g_mx, g_my); }
+    if (g_cur_func == MAIN_LOOP && MEM32(G_MODE)) { if (g_easy_log) easy_tell(); do_net(); do_states(); if (options_language()) ui_page_fresh(); ach_tick(); net_main_loop(); ui_tick(g_mx, g_my); }
     if (g_cur_func == MAIN_LOOP) { if (g_opt.cheats && !net_live) MEM32(G_CHEATS) = 1; dd_view(); wasd_tick(); menu_place(); }   /* a loaded state has its own */
     MSG* m = (MSG*)PTR(ARG(0));
     HWND w = (HWND)PTR(ARG(1));
@@ -681,7 +682,7 @@ static void shim_ExitProcess(void) {
 
 /* --key NAME@MS[+HOLD] (60000 or more: never let go), --click X,Y@MS, --rclick, --move X,Y@MS, --shot FILE@MS,
  * --state-save N@MS, --state-load N@MS, --quit MS: from the window's opening. */
-enum { E_KEY, E_CLICK, E_RCLICK, E_MOVE, E_SHOT, E_STATE, E_MISSION, E_PAD, E_SAY, E_DROP, E_FELL, E_WHEEL, E_DRAG, E_DLG, E_QUIT };
+enum { E_KEY, E_CLICK, E_RCLICK, E_MOVE, E_SHOT, E_STATE, E_MISSION, E_PAD, E_SAY, E_DROP, E_FELL, E_BRING, E_WHEEL, E_DRAG, E_DLG, E_QUIT };
 static struct { int kind, x, y; DWORD at, hold; char path[MAX_PATH]; } g_ev[200];
 static int g_nev;
 static int parse_event(int kind, const char* s) {
@@ -693,7 +694,7 @@ static int parse_event(int kind, const char* s) {
     else if (sscanf(s, "%259[^@]@%u+%u", name, &at, &hold) < 2) return 0;
     if (kind == E_KEY && (g_ev[i].x = present_pad_key_vk(name)) <= 0) return 0;
     if ((kind == E_CLICK || kind == E_RCLICK || kind == E_MOVE) && sscanf(name, "%d,%d", &g_ev[i].x, &g_ev[i].y) != 2) return 0;
-    if (kind == E_STATE || kind == E_MISSION || kind == E_DROP || kind == E_FELL || kind == E_WHEEL) g_ev[i].x = atoi(name);
+    if (kind == E_STATE || kind == E_MISSION || kind == E_DROP || kind == E_FELL || kind == E_BRING || kind == E_WHEEL) g_ev[i].x = atoi(name);
     if (kind == E_DRAG) {                 /* X,Y,X2,Y2 */
         int a, b, c, d;
         if (sscanf(name, "%d,%d,%d,%d", &a, &b, &c, &d) != 4) return 0;
@@ -729,7 +730,8 @@ static DWORD WINAPI script(LPVOID unused) {
         else if (k == E_MISSION) start_mission(g_ev[i].x);
         else if (k == E_SAY) net_chat(g_ev[i].path);
         else if (k == E_DROP) net_drop(g_ev[i].x);
-        else if (k == E_FELL) quick_fell(g_ev[i].x);
+        else if (k == E_BRING) { ach_casual("debug"); ach_bring(g_ev[i].x); }
+        else if (k == E_FELL) { ach_casual("debug"); quick_fell(g_ev[i].x); }
         else if (k == E_DLG) netui_answer(g_ev[i].path);
         else if (k == E_WHEEL) PostMessageA(g_wnd, WM_MOUSEWHEEL, MAKEWPARAM(0, g_ev[i].x * WHEEL_DELTA), 0);
         else if (k == E_DRAG) {
@@ -866,7 +868,7 @@ int main(int argc, char** argv) {
         const char* a = argv[i];
         const char* v = i + 1 < argc ? argv[i + 1] : NULL;
         static const struct { const char* n; int k; } evs[] = { { "--key", E_KEY }, { "--click", E_CLICK }, { "--rclick", E_RCLICK },
-            { "--move", E_MOVE }, { "--shot", E_SHOT }, { "--state", E_STATE }, { "--mission", E_MISSION }, { "--fell", E_FELL }, { "--pad", E_PAD },
+            { "--move", E_MOVE }, { "--shot", E_SHOT }, { "--state", E_STATE }, { "--mission", E_MISSION }, { "--fell", E_FELL }, { "--bring", E_BRING }, { "--pad", E_PAD },
             { "--say", E_SAY }, { "--drop", E_DROP }, { "--wheel", E_WHEEL }, { "--dlg", E_DLG }, { "--drag", E_DRAG }, { "--quit", E_QUIT } };
         int e = 0;
         if (n) { i += n - 1; continue; }
@@ -950,6 +952,7 @@ int main(int argc, char** argv) {
     }
     if (native32_bind(BB_BASE, g_shims, N(g_shims)) != 0) return 1;
     cheats_set();
+    ach_start();
     SetCurrentDirectoryA(g_game_dir);
     title_mute(g_present.muted);
     sound_init(wav);

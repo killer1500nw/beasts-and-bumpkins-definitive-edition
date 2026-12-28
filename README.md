@@ -65,21 +65,48 @@ No emulator, no CD in the drive, no installer.
 - **Restored information screen about each villager**, made by the game creators and never used: name, age, work, illness, thoughts and more, with the key I
 - **Lands with names**: every map is made anew, and its name brings the same one back
 - **Native Linux version**, made with the Steam Deck in mind: no Proton, and all of it works by controller
-- **Easier building**: hold the button to keep placing fences and fields, trees and mushrooms in the way are cleared by themselves, right click takes a small thing away again
+- **Easier building**: place huts one after the other, hold the button to keep placing fences and fields, trees and mushrooms in the way are cleared by themselves, right click takes a small thing away again
 - **Better way-finding**: villagers take the quickest way over the whole map, use your paths, and go as near as they can when there is no way
 - **Unit groups**: Ctrl + 1 makes a group, 1 chooses it, 1 twice goes there
 - **Widescreen**: 16:9, 16:10, 21:9 or the original 4:3, with mouse wheel zoom
 - **Modern controls**: left click chooses, right click gives orders; WASD, keyboard shortcuts, Xbox controller. The 1997 mouse is still there as an option
-- **A better interface**: the build panel is always visible, the bars are smaller, and your food and drink stocks are on screen
+- **A better interface**: the build panel is always visible, the bars are smaller, and your food and drink stocks are on screen, with the number of villagers, how many there is housing for (10/13), the women who can still have children, and how hungry and thirsty the village is
 - **Game speed**: speed up the slow stretches or slow things down, from 50% to 400%, at any time with one key
 - **An options menu** in the game's own style, on the title and in a game (Esc): music and sound effects, full
   screen or a window and its size, widescreen, language (English, German, French, Italian, Spanish, changed at
   once), and the mouse, "AoE style" or as in 1997
-- **An easy mode for the story** (OPTIONS, DIFFICULTY): everything you buy costs half, your own people have double
+- **An easy mode for the story** (OPTIONS, DIFFICULTY): the normal difficulty is the original one from 1997, which
+  was and still is extremely hard. Easy makes the missions much more achievable: everything you buy costs half, your own people have double
   health and age half as fast. The computer's villages keep the normal rules. It can be changed in the middle of a
   mission; in a co-op story the host's choice counts
+- **Achievements** with [RecompLauncher](#achievements): one for each mission and eight more
 - **Save states**, any mission from the menu, volume, language, scaling filters, windowed or fullscreen
-- **Fixes**: far-off soldiers no longer ignore orders, and the pauses while the game looked for paths are gone
+- **Bugs of the original game fixed**: villagers no longer freeze at a door and starve, far-off soldiers no longer ignore orders, and more. [The whole list](#bugs-from-1997-fixed)
+
+### Bugs from 1997, fixed
+
+These were in the original game, and are fixed everywhere, the missions included:
+
+**Villagers**
+
+- **Villagers who did nothing until they died.** Sent to a door they already stood at, they counted as on their way for ever: they never ate or drank again, and starved. Now they go in
+- **Women who never found another man.** When a woman's man had died, been trained for another job or moved in with somebody else, she could keep his name for good and never look again. Now she does when somebody is single, and a single man is chosen before one who has a partner
+- **Calling a cow for ever.** Whoever led a cow kept calling it when a fence was in between. Now the hand button (stand still) lets the cow go, and so does a click on the cow
+
+**Finding the way**
+
+- **Soldiers sent very far stood still**, as if they had not heard the order
+- **The game stopped for a moment** while it looked for a long way, or for one that did not exist
+- **Villagers squeezed past the corners** of buildings and between trees. Now they do so only when there is no other way
+- **Fences never quite closed** beside woods, water and rocks, or where two met at a corner, and wolves and zombies came through the gap
+
+**Crashes and the screen**
+
+- **Mission 24 could crash** when a number key was pressed: it comes with groups of villagers that do not exist
+- **Choosing more than 32 villagers** wrote over the groups. Now 32 is the most
+- **Paths at the edge of the land** were drawn past the end of the map, which could crash the game
+- **The game stopped for a moment** when day turned to night and back
+- **The word CHEAT** lay over the ale in the top bar while cheats were on
 
 ## How to play
 
@@ -133,6 +160,8 @@ Save states move between the Windows and Linux versions, and both can play toget
 |---|---|
 | Left click | chooses a villager, building or thing; drag for several; empty ground lets go |
 | Right click | the order: walk, work, pick up, attack |
+| Right click with a spell chosen | casts it there: choose one wizard or priest, then a spell on the wheel. Left click puts the spell away. (With the original mouse, left click casts) |
+| Left click with a hut or cabin | places it, and the next one is ready: click again for as many as you want, right click to stop |
 | Hold left while placing | goes on placing fences, fields, paths and farms along the way |
 | Right click while placing | removes the fence, field, tree or other small thing there for 25 gold; on empty ground it cancels |
 | Left click on the small map | the view jumps there |
@@ -143,6 +172,7 @@ Save states move between the Windows and Linux versions, and both can play toget
 | Mouse wheel over the small map | the whole land, or only what is near |
 | Mouse wheel, Page Up / Page Down | zoom |
 | F, H, C | place a wheat field, a peasant hut, a chicken |
+| M | chooses a village man, ready to be sent to a guild; again for the next one. Those with nothing to do come first, and whoever is on his way to a guild is left out |
 | G | speed up: the next game speed: 50, 100, 150, 200, 300, 400%, then back to 100% |
 | + / - | game speed faster / slower |
 | Home, V | go to your village |
@@ -171,7 +201,7 @@ A battle for one player, straight from the main menu. Pick a line to change it; 
 | Fight | one, two or three enemies; two or three who are allies; two with an ally on your side |
 | To win, computers | as in a [multiplayer battle](#multiplayer) |
 | The land | see [below](#the-land) |
-| More options | gold, people to begin with, buildings, cut content, illness, aging, and whether unseen land is dark |
+| More options | gold, people to begin with, buildings, cut content, [wild beasts](#wild-beasts), illness, aging, and whether unseen land is dark |
 
 ### Cut content
 
@@ -219,6 +249,21 @@ With cut content on, a chosen man or woman also has two more buttons beside the 
   feeds the hungry of the village, once. A cow gives more than a chicken, but milk and eggs from it are over
 - **Cut a tree** (the pine): click it, then a tree, to make way
 
+### Wild beasts
+
+Off to begin with; a line under *More options* in Quick Play and in multiplayer battles.
+The missions' own beasts come out of the wild in small packs and go for a village, a
+player's or a computer's, and then for whoever is nearest. The stronger ones only join
+later packs, and zombies come only at night. Soldiers, guards and spells deal with them.
+
+| | First pack | Then every | At once | Who |
+|---|---|---|---|---|
+| Light | 5 minutes | 2.5 minutes | 1 or 2 | wolves, wasps, bats, zombies |
+| Medium | 4 minutes | 2 minutes | 1 to 3 | shadow wolves, fire wasps and ogres too |
+| Heavy | 3 minutes | 1.5 minutes | 2 to 4 | giants and demons too |
+
+The minutes are at the game's normal speed. There are never more than two, four or seven about for each village.
+
 ### The land
 
 Quick Play and multiplayer battles share this page. A small picture shows the land
@@ -253,6 +298,7 @@ computer or leave it out, and starts when everybody is there.
 | Computers | easy, normal or hard: how soon they attack (after about 14, 10 or 6 minutes at normal speed) and how many soldiers and settlers they are sent. A village with fewer than four people left gets no more help |
 | Gold | to begin with: a little (2000), enough (5000), plenty (10000) or riches (20000) |
 | Buildings | all at once, step by step as in the missions, or only the simple ones |
+| Wild beasts | off, light, medium or heavy, see [wild beasts](#wild-beasts) |
 | Illness | none, a little, a lot |
 | Aging | normal; slower, half as fast; very slow, a quarter; or not at all. Children always grow up as usual, and only old age is put off, no other death |
 | Unseen land | fog of war: dark until somebody of your team has been there, or shown |
@@ -274,8 +320,20 @@ Everybody needs the same version of this program and the same game files. **What
 sent is not encrypted, so play only with people you trust.** The game waits for the
 slowest connection, and pauses for everybody while someone has the F10 menu open.
 
+## Achievements
+
+RecompLauncher can show and keep achievements for this game: one for each of the
+30 missions, and eight more, such as claiming a wandering cow or winning a mission
+without losing a villager. [All 38](docs/achievements.json) are built into the
+program. They appear once RecompLauncher has the game and its list, which is not so yet.
+
+- Started without the launcher, the game does nothing about them
+- After a save state or a cheat has been used, they count as "Casual" there until the game is started again
+- "Nobody Left Behind" and "The Hard Way" are for single player only. A mission in progress in a save from before 1.1.0 does not count for them
+
 ## What is not tested yet
 
+- Achievements in the real launcher: they were tested with its library's test mode and a stand-in for the launcher
 - The new battles between different homes, and with four people for a long evening. So
   far they have been tested by a program that plays, with copies on one PC. The first
   beta's multiplayer did work over the internet between two PCs
@@ -330,6 +388,7 @@ Anthropic's Claude, directed and play-tested by a person.
 - **Worldweaver** and **Electronic Arts** for the original game
 - [pcrecomp](https://github.com/sp00nznet/pcrecomp) by sp00nznet: the recompiler, its Windows runtime and its window
 - [Virtual Springfield](https://github.com/sp00nznet/virtualspringfield) by sp00nznet: its DirectDraw layer, adapted here
+- [RecompAchievements](https://github.com/elripalda/RecompAchievements), RecompLauncher's library for achievements
 - [beasts-and-bumpkins-multiplayer](https://github.com/Quiggle44/beasts-and-bumpkins-multiplayer) by Quiggle44: the idea of bringing the game's own network orders back to life. The code here is our own
 
 ## Legal

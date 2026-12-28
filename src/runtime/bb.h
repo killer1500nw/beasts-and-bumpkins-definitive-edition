@@ -194,6 +194,7 @@ void build_kill_button(int which);         /* 1 kill, 2 cut a tree down */
 int  build_kill_click(uint32_t o);        /* 1: it was for that */
 int  build_kill_end(void);
 int  build_meat(uint32_t p);              /* what the village has */
+int  build_beds(uint32_t p);              /* and for how many there is a home */
 int  build_ballista(void);                /* a click on one's own: it is chosen */
 void build_list(uint32_t block);
 int  quick_all(uint32_t block);           /* quick.c */
@@ -221,6 +222,14 @@ void quick_forget(void);                  /* what begins now is a mission */
 void quick_start(void);
 void quick_step(void);
 void quick_tick(void);
+void ach_start(void);                     /* achievements (ach.c) */
+void ach_other(void);
+void ach_casual(const char* why);         /* a word that stays: a literal */
+void ach_quick(void);
+void ach_script(uint32_t order);
+void ach_step(void);
+void ach_tick(void);
+void ach_bring(int n);
 void quick_fell(int p);                   /* for the tests: that village's people die */
 void village_at(int p, int x, int y, int people, const char* sign);
 

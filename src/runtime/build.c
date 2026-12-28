@@ -764,6 +764,33 @@ static int butcher(uint32_t p, uint32_t o) { return MEM8(o + 0xD4) == 103 && (ME
 static int tree(uint32_t o) { static const uint8_t k[] = { 0, 5, 6, 131 }; return ANY(k, MEM8(o + 0xD4)) && !gone(o); }
 static int target(uint32_t p, uint32_t o) { return prey(p, o) || tree(o); }
 static int busy(uint32_t o) { return MEM8(o + 0xD4) == COW && (MEM8(o + 0xF2) == 0x5A || MEM8(o + 0xF2) == 0x5E); }      /* led, or milked */
+/* In 1997 whoever leads a cow had to reach it to let it go, and at work nobody
+ * could be told to: with a fence in between they called it for ever. Now the
+ * sign on the cow lets it go at once, and nobody walks; and so does the hand
+ * (stand still) for the cows of those who are chosen. */
+enum { LET_GO = 10, LED = 0x5A, STAND = 22 };
+static void cow_free(uint32_t cow, uint32_t who) {
+    uint32_t sound = MEM32(0x484334);
+    state(cow, 0);
+    MEM32(cow + 0x14) = 0;
+    guest(sub_00453AB0, who, 1, &sound);
+}
+void bb_task(void) {                      /* an order to do something with a thing */
+    uint32_t cow = ARG(1), who = g_ecx;
+    if ((ARG(0) & 0xFF) != LET_GO || !cow || MEM8(cow + 0xD4) != COW || MEM8(who + 0xD4) != 103) { sub_0043F740(); return; }
+    if (MEM8(cow + 0xF2) == LED && MEM8(cow + 0xF7) == MEM8(who + 0xF7)) cow_free(cow, who);
+    RET(0, 2);
+}
+void bb_manner(void) {                    /* a button beside the face */
+    uint32_t who = g_ecx;
+    if ((ARG(0) & 0xFF) == 2 && MEM8(who + 0xD4) == 103 && ((ARG(1) & 0xFF) == STAND || MEM8(who + 0xFC) == STAND))     /* on or off */
+        for (uint32_t o = MEM32(0x554F98), next; o; o = next) {
+            next = MEM32(o + 4);
+            if (MEM8(o + 0xD4) == COW && MEM8(o + 0xF2) == LED && MEM32(o + 0x14) == who) cow_free(o, who);
+        }
+    g_ecx = who;
+    sub_00453BA0();
+}
 static void go_to(uint32_t who, uint32_t beast) {
     uint32_t a[2] = { MEM8(beast + 0xD8), MEM8(beast + 0xD9) };
     guest(sub_0043FB50, who, 2, a);
@@ -935,10 +962,67 @@ static int women_of(uint32_t home) {
     for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && MEM32(o + 0x1C) == home && !gone(o) && MEM8(0x5E5EFFu + 292u * MEM8(o + 0xF4)) == 2) n++;
     return n;
 }
+/* ---- who has arrived already ---- */
+/* Sent to a building while standing at its door, or to a hen on the same square,
+ * the game marks them as arriving and takes the mark away in the next line
+ * (0x44199E, 0x4419A7). With an old way still in mind (+0xF0) they counted as on
+ * their way for ever: they neither ate nor drank nor looked for anybody, and
+ * starved at their own door. Now they arrive (0x44A2E2, every step). */
+int bb_there(uint32_t o) {
+    uint32_t to = MEM32(o + 0x18);
+    if (!to || MEM8(o + 0xD4) != 103 || MEM8(o + 0x11D) || MEM8(o + 0xF2) || gone(o) || (int16_t)MEM16(o + 0xA0) <= 0 || (MEM32(0x484764) + id_of(o)) & 15) return 0;
+    if (gone(to)) { MEM32(o + 0x18) = 0; return 0; }
+    uint32_t t = 914u * MEM8(to + 0xD4);
+    int x = MEM8(o + 0xD8), y = MEM8(o + 0xD9), tx = MEM8(to + 0xD8), ty = MEM8(to + 0xD9);
+    if (MEM32(0x663578 + t)
+        ? !(x == ((tx + MEM8(0x66389E + t)) & 255) && y == ((ty + MEM8(0x6638A2 + t)) & 255)) && !(x == ((tx + MEM8(0x6638AE + t)) & 255) && y == ((ty + MEM8(0x6638B2 + t)) & 255))
+        : x != tx || y != ty) return 0;
+    return 1;
+}
+/* ---- couples ---- */
+/* A woman with a hut takes a man (0x4464B0), and several may have the same one: so
+ * a village with few men still grows, and that stays. But she took the last on the
+ * list, though he lived with another and somebody else was single, and the one he
+ * left, or who outlived him, kept his name for ever and never looked again. */
+static int sex_of(uint32_t o) { return MEM8(0x5E5EFFu + 292u * MEM8(o + 0xF4)); }
+/* Whom she may take, as the game asks it, and who has nobody. */
+static int single(uint32_t o, uint32_t p) {
+    return MEM8(o + 0xD4) == 103 && MEM8(o + 0xF7) == p && sex_of(o) == 1 && !gone(o) && !MEM32(o + 0x30) && !(MEM32(o + 0x9C) & 0x200000);
+}
+/* Before she thinks of him (0x442CD2): is he still hers? */
+void bb_couple(uint32_t she) {
+    uint32_t he = MEM32(she + 0x30), p = MEM8(she + 0xF7);
+    if (!he || MEM8(she + 0xD4) != 103 || sex_of(she) != 2 || MEM8(she + 0xF2) || MEM8(she + 0xF6)) return;
+    int lost = gone(he) || MEM8(he + 0xD4) != 103 || MEM8(he + 0xF7) != p;
+    if (!lost) {
+        if (MEM32(he + 0x30) == she || MEM8(he + 0xF6)) return;      /* he is, or is busy just now */
+        lost = sex_of(he) != 1;
+        for (uint32_t o = MEM32(0x554F98); o && !lost; o = MEM32(o + 4)) lost = single(o, p);
+        if (!lost) return;      /* nobody else to be had: they share him, as ever */
+    }
+    MEM32(she + 0x30) = 0;
+}
+/* Of those she may take (0x446557), one who is single before one who is not. */
+uint32_t bb_suitor(uint32_t best, uint32_t o) { return best && !MEM32(best + 0x30) && MEM32(o + 0x30) ? best : o; }
 /* A home is a hut, or a cabin: the game asks only for the first. */
 uint32_t bb_home(uint32_t o) { return battle_on() && lodge(o, M_CABIN) ? 2 : MEM8(o + 0xD4); }
 /* Who lives there already: a hut has one woman, whom a man joins; a cabin two. */
 uint32_t bb_room(uint32_t home) { return battle_on() && lodge(home, M_CABIN) ? women_of(home) >= 2 : MEM32(home + 0x20); }
+/* For how many of a village there is a home: a hut takes a woman and a man, a cabin
+ * two of each. Who has been trained lives at the guild, and so counts as housed; a
+ * child will want a bed one day, and the old do not give theirs back. */
+int build_beds(uint32_t p) {
+    int n = 0;
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) {
+        if (MEM8(o + 0xF7) != p) continue;
+        uint8_t t = MEM8(o + 0xD4), k = MEM8(o + 0xF4);
+        uint32_t home = MEM32(o + 0x1C);
+        if (t == 104) n++;
+        else if (t == 103) n += !(k == 1 || k == 2 || (k >= 11 && k <= 14)) && !(home && bb_home(home) == 2);
+        else if (!gone(o)) n += battle_on() && lodge(o, M_CABIN) ? 4 : t == 2 ? 2 : 0;
+    }
+    return n;
+}
 static uint32_t house_of(uint32_t p, int mark) {
     for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (lodge(o, mark) && MEM8(o + 0xF7) == p && !gone(o)) return o;
     return 0;
@@ -1179,6 +1263,13 @@ void bb_build(void) {
     if (g_clear) { char s[60]; sprintf(s, "Cleared for %d gold", g_clear * FEE(LOCAL)); line(s); }
     g_clear = 0;
     RET(0, 0);
+}
+/* It stays on the pointer (0x405C2D), as fences do: houses too, for one needs many
+ * of them, while there is money for another. The right button puts it away. */
+uint32_t bb_another(uint32_t keep) {
+    uint8_t t = PLACING;
+    if (keep || (t != 113 && t != CABIN) || MEM8(0x4843E8)) return keep;      /* 113: a hut, to be built */
+    return GOLD(LOCAL) >= ASKS(LOCAL, t) * (net_live ? 2 : 1);      /* playing together, this one is not paid for yet */
 }
 static int hold_at(int x, int y) {         /* 0: out of money */
     uint32_t p = LOCAL;

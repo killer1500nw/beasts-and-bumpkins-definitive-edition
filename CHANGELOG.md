@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0
+
+- **Achievements**, shown and kept by RecompLauncher: one for each of the 30 missions and eight more. They are in the program, but appear only once the list has been accepted there; without the launcher nothing changes. [The list](docs/achievements.json)
+- The top bar shows how many villagers there is housing for beside their number, as 10/13: two in a hut, four in a cabin, and whoever has been trained lives at the guild
+- The top bar counts the women who can have children, grown up and not old: without one there are no more births
+- The top bar shows how well fed the village is: the mean of everybody's food and drink, and in red how many are hungry or thirsty. Rest the mouse on it for the numbers. Fighters are left out, for they never go hungry
+- M chooses a village man, ready to be sent to a guild; again for the next one
+- **Wild beasts** in Quick Play and multiplayer battles: off, light, medium or heavy, under *More options*. Wolves, wasps, bats, zombies at night and, on the higher levels, fire wasps, ogres, giants and demons
+- Right click casts the spell chosen on the wheel, as it gives every other order, and left click puts it away. With the original 1997 mouse the left button still casts
+- A peasant hut (and a cabin) stays on the pointer after it is placed, so that many can be built one after the other. The right button puts it away
+- Fixed: wizards in Quick Play and multiplayer battles had no spells to choose from. They now have all seven
+- Does not play together with 1.0.0 or 1.0.1: everybody needs this version
+- Fixed, from 1997: a villager sent to a door they already stood at counted as on their way for ever. They neither ate nor drank nor did anything else, and starved. Now they go in. Those who are stuck in an older save state are freed too
+- Fixed, from 1997: a woman whose man had died, become a fighter or moved in with another woman could keep his name and never look for anybody else. Now she looks again when somebody is single, and women take a single man before one who has a partner. When nobody is single they still share, so a village with few men keeps growing
+- Fixed, from 1997: whoever led a cow called it for ever when a fence was in between. The hand button (stand still) now lets the cow go, and so does a click on the cow with any villager chosen, at once and from any distance
+
 ## 1.0.1
 
 - RecompLauncher can set up and start the Linux version too: its setup file is in the Linux download and names the Linux program

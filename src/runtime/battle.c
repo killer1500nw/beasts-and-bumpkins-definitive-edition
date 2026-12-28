@@ -24,7 +24,8 @@
 
 #define BLOCK(p) (0x554FBCu + 0xD00u * (p))
 #define MARK   (BLOCK(4) + 0x3C)
-#define BATL   0x32544142u                /* "BAT2": the first ones had another BattleSet */
+#define BATL   0x33544142u                /* "BAT3" */
+#define BAT2   0x32544142u                /* without the wild beasts; the first ones had yet another BattleSet */
 #define SEED   0x48CBA4u
 #define LOCAL  0x4843F0u
 #define UIBLOCK 0x4844A8u
@@ -56,6 +57,12 @@ const char *g_battle_test, *g_battle_map;
 int g_battle_lands;
 
 int battle_on(void) { return MEM32(MARK) == BATL; }
+void battle_older(void) {                  /* the set is four bytes longer now */
+    if (MEM32(MARK) != BAT2) return;
+    memmove((uint8_t*)W + sizeof(BattleSet), (uint8_t*)W + offsetof(BattleSet, beasts), sizeof(World) - sizeof(BattleSet));
+    W->set.beasts = 0; memset(W->set.spare, 0, sizeof W->set.spare);
+    MEM32(MARK) = BATL;
+}
 BattleSet* battle_set(void) { return &W->set; }
 int battle_over(void) { return battle_on() && W->over; }
 static uint32_t me(void) { return net_live ? net_me : MEM8(HOME); }
@@ -68,7 +75,7 @@ uint32_t battle_team(uint32_t p) {        /* a friend is of the first village of
 }
 int battle_ok(const BattleSet* s) {
     if (s->way >= B_WAYS || s->level >= B_LEVELS || s->land >= B_LANDS || s->goal >= B_GOALS || s->gold > 3 || s->build >= B_BUILDS || s->sick > 2 || s->fog > 1) return 0;
-    if (s->wood > 3 || s->water > 3 || s->rock > 3 || s->wild > 1 || s->near_ > 1 || s->folk > 2 || s->cut > 2 || s->age > 3) return 0;
+    if (s->wood > 3 || s->water > 3 || s->rock > 3 || s->wild > 1 || s->near_ > 1 || s->folk > 2 || s->cut > 2 || s->age > 3 || s->beasts > 3) return 0;
     for (int p = 0; p < 4; p++) if (s->who[p] > B_PERSON || s->team[p] > 3) return 0;
     for (int i = 0; i < MAPNAME; i++) { char c = s->map[i]; if (!c) break; if (i == MAPNAME - 1 || (c != ' ' && (c < 'A' || c > 'Z'))) return 0; }
     return 1;
@@ -555,6 +562,100 @@ static void computer(int p) {
     }
 }
 
+/* ------------------------------------------------------------- wild beasts */
+
+/* The missions' own beasts (owner 4), a few at a time from far out in the wild.
+ * They go for one village, and then for whoever is nearest. Zombies come only at
+ * night, as out of the missions' tombs. The vampire is not here: the makers gave
+ * it no speed and no attack. */
+#define WILD 4
+static void tell(const char* fmt, const char* a, int b);
+enum { ZOMBIE = 18, WOLF = 23, WASP, BAT, DEMON, GIANT, FIREWASP, SHADOWWOLF, OGRE };
+static const struct { uint32_t first, every; int least, most, each; uint8_t day[8], night[8]; } k_beasts[4] = {      /* half minutes; at once; so many a village; the strong ones last */
+    { 0 },
+    { 10, 5, 1, 2, 2, { WOLF, WASP, BAT, WOLF, WASP, WOLF, BAT, WOLF }, { ZOMBIE, BAT, WOLF, ZOMBIE, WOLF, ZOMBIE, BAT, ZOMBIE } },
+    { 8, 4, 1, 3, 4, { WOLF, WASP, BAT, WOLF, SHADOWWOLF, FIREWASP, SHADOWWOLF, OGRE }, { ZOMBIE, BAT, WOLF, ZOMBIE, ZOMBIE, SHADOWWOLF, ZOMBIE, OGRE } },
+    { 6, 3, 2, 4, 7, { WOLF, WASP, SHADOWWOLF, FIREWASP, OGRE, SHADOWWOLF, GIANT, DEMON }, { ZOMBIE, ZOMBIE, BAT, SHADOWWOLF, ZOMBIE, OGRE, GIANT, DEMON } } };
+static uint32_t made(const uint32_t* a) {  /* as guest(), and what it answers */
+    uint32_t r[8] = { g_eax, g_ecx, g_edx, g_ebx, g_esp, g_ebp, g_esi, g_edi }, o;
+    for (int n = 4; n >= 0; n--) { g_esp -= 4; MEM32(g_esp) = a[n]; }
+    g_esp -= 4; MEM32(g_esp) = 0;
+    g_ecx = 0x553F90;
+    sub_00433BA0();
+    o = g_eax;
+    g_eax = r[0]; g_ecx = r[1]; g_edx = r[2]; g_ebx = r[3]; g_esp = r[4]; g_ebp = r[5]; g_esi = r[6]; g_edi = r[7];
+    return o;
+}
+static int beast(const uint8_t* o) { return *(const uint32_t*)o && o[0xF7] == WILD && o[0xD4] == 104 && !(o[0x9D] & 0x10); }
+static void hunts(uint32_t i) {            /* it goes for the nearest villager */
+    const uint8_t* o = obj(i);
+    uint32_t best = ~0u;
+    int d0 = 1 << 30;
+    for (uint32_t k = 0; k < 5000; k++) {
+        const uint8_t* q = obj(k);
+        if (!*(const uint32_t*)q || q[0xD4] != 103 || q[0xF7] > 3 || q[0x9D] & 0x10) continue;
+        int dx = q[0xD8] - o[0xD8], dy = q[0xD9] - o[0xD9], d = dx * dx + dy * dy;
+        if (d < d0) { d0 = d; best = k; }
+    }
+    if (best == ~0u) return;
+    uint32_t a[3] = { obj_at(best), 1, 1 };
+    guest(sub_0043F440, obj_at(i), 3, a);
+}
+/* Somewhere wild from where one can walk to this village: far from every flag and from everybody. */
+static int wilds(int p) {
+    static uint8_t seen[N * N], near_[N * N];
+    static uint16_t q[N * N], fit[N * N];
+    const uint8_t* c = (const uint8_t*)PTR(CELLS);
+    int head = 0, tail = 0, n = 0;
+    memset(seen, 0, sizeof seen); memset(near_, 0, sizeof near_);
+    for (uint32_t i = 0; i < 5000; i++) {
+        const uint8_t* o = obj(i);
+        if (!*(const uint32_t*)o || o[0xD8] >= N || o[0xD9] >= N || o[0xF7] > 3) continue;
+        int who = o[0xD4] == 103, r = o[0xD4] == 143 ? 26 : who ? 13 : 0;
+        if (who && o[0xF7] == p && !tail) { q[tail++] = (uint16_t)(o[0xD9] * N + o[0xD8]); seen[q[0]] = 1; }
+        for (int y = o[0xD9] - r; r && y <= o[0xD9] + r; y++) for (int x = o[0xD8] - r; x <= o[0xD8] + r; x++) if (x >= 0 && y >= 0 && x < N && y < N) near_[y * N + x] = 1;
+    }
+    while (head < tail) {
+        int i = q[head++], x = i % N, y = i / N;
+        if (x < 6 || y < 6 || x > N - 7 || y > N - 7) continue;
+        if (!near_[i] && !c[i * 12 + 6]) fit[n++] = (uint16_t)i;
+        static const int d[4] = { -1, 1, -N, N };
+        for (int k = 0; k < 4; k++) if (!seen[i + d[k]] && walk(c[(i + d[k]) * 12])) { seen[i + d[k]] = 1; q[tail++] = (uint16_t)(i + d[k]); }
+    }
+    return n ? fit[(world_rand() << 15 | world_rand()) % n] : -1;
+}
+static void beasts(void) {
+    int L = W->set.beasts, n = 0, lives = 0, p;
+    uint32_t t = W->ticks, half = MINUTE / 2;
+    if (!L) return;
+    if (t % 50 == 0) for (uint32_t i = 0; i < 5000; i++) if (beast(obj(i))) {
+        obj(i)[0x100] = obj(i)[0x101] = 0x80;      /* they would starve on the way */
+        if (!MEM32(obj_at(i) + 0xC)) hunts(i);
+        if (g_net_log && t % 400 == 0) { const uint8_t* q = MEM32(obj_at(i) + 0xC) ? (const uint8_t*)PTR(MEM32(obj_at(i) + 0xC)) : obj(i); fprintf(stderr, "[beasts] step %u: %u kind %u at %u,%u health %d of %d, after %u of village %u at %u,%u\n", t, i, obj(i)[0xF4], obj(i)[0xD8], obj(i)[0xD9], (int16_t)MEM16(obj_at(i) + 0xA0), (int16_t)MEM16(obj_at(i) + 0xA2), q[0xF4], q[0xF7], q[0xD8], q[0xD9]); }
+    }
+    if (t < k_beasts[L].first * half || (t - k_beasts[L].first * half) % (k_beasts[L].every * half)) return;
+    for (uint32_t i = 0; i < 5000; i++) n += beast(obj(i));
+    for (p = 0; p < 4; p++) lives += battle_lives(p);
+    if (!lives) return;
+    for (p = world_rand() & 3; !battle_lives(p); p = (p + 1) & 3) {}
+    int at_ = wilds(p), room = k_beasts[L].each * lives - n, count = k_beasts[L].least + world_rand() % (k_beasts[L].most - k_beasts[L].least + 1);
+    uint32_t kinds = 3 + (t / half - k_beasts[L].first) / k_beasts[L].every;
+    if (at_ < 0 || room <= 0) return;
+    if (count > room) count = room;
+    const uint8_t* of = MEM32(0x484288) ? k_beasts[L].night : k_beasts[L].day;
+    for (int k = 0; k < count; k++) {
+        uint32_t kind = of[(uint32_t)world_rand() % (kinds < 8 ? kinds : 8)], x = (uint32_t)(at_ % N), y = (uint32_t)(at_ / N);
+        if (k) { uint32_t u = x + (uint32_t)(world_rand() % 3) - 1, v = y + (uint32_t)(world_rand() % 3) - 1; if (walk(((const uint8_t*)PTR(CELLS))[(v * N + u) * 12])) x = u, y = v; }
+        uint32_t a[5] = { WILD, 104, x << 16 | 0x8000, y << 16 | 0x8000, (uint32_t)MEM8(CELLS + 12 * (y * N + x) + 5) << 16 };
+        uint32_t o = made(a);
+        if (!o) return;
+        guest(sub_00437F30, o, 1, &kind);
+        hunts((o - MEM32(0x553F90)) / 314);
+        if (g_net_log) fprintf(stderr, "[beasts] step %u: kind %u at %u,%u for village %d, %d there\n", t, kind, x, y, p, n + k + 1);
+    }
+    if (t == k_beasts[L].first * half) tell("Wild beasts have been seen%s", "", 0);
+}
+
 /* An attack on a friend's people or buildings becomes a walk to them. */
 void battle_friendly(uint32_t m, uint32_t p, uint32_t (*team)(uint32_t)) {
     uint32_t id = MEM32(m + 6);
@@ -583,6 +684,7 @@ void battle_step(void) {
     if (!battle_on()) return;
     static const uint8_t sick[3] = { 0, 4, 15 };
     MEM8(0x5E5CC1) = sick[W->set.sick]; MEM8(0x5E5CC0) = W->set.build == B_SIMPLE ? 2 : 5;
+    for (uint32_t p = 0; p < 4; p++) for (uint32_t i = 0; i < 7; i++) MEM8(BLOCK(p) + 0x9E0 + i) = 1;      /* the wizards' spells: in the story a mission or a scroll gives them, and here there is neither */
     W->ticks++;
     build_step(W->ticks);
     if (g_net_fall > 0 && W->ticks == (uint32_t)g_net_fall) quick_kill(1);
@@ -593,6 +695,7 @@ void battle_step(void) {
         fprintf(stderr, "[battle] minute %u, village %d: person %u, %u people, %d soldiers, %d gold\n", W->ticks / MINUTE, p, MEM32(BLOCK(p) + 0x44), people(p), army(p, NULL, &x, &y), (int)MEM32(BLOCK(p) + 0x4A));
     }
     if (W->over || W->ticks < 20) return;
+    beasts();
     for (int p = 0; p < 4; p++) {
         if (W->fallen >> p & 1) continue;
         if (!people(p)) { W->fallen |= 1 << p; tell("%s's village has fallen", W->name[p], 0); continue; }
@@ -637,6 +740,7 @@ void battle_show(void) {
         if (!n) strcpy(s, "You have lost: the computers have won");
     }
     net_line(s); netui_note(s);
+    if (a == 1) ach_quick();
     MEM8(b + 0x450) = 0;
     guest(sub_00428CE0, b, 1, &a);
 }

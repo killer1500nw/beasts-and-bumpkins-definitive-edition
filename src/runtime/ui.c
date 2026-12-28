@@ -3,6 +3,7 @@
  *
  * Shortcuts: F a wheat field, H a peasant hut, C a chicken, G the game's speed
  * (+ and - too), Home or V the own village,
+ * M a village man to be trained, again the next one,
  * 1 to 9 and 0 a group of villagers (see there),
  * Delete removes what is chosen (build.c),
  * the mouse's wheel or Page Up and Page Down how far out the map is seen from. And with the mouse the left button
@@ -23,7 +24,7 @@ void bb_net_click(void);
 
 /* ---- keys: seen where messages are, done at the main loop's next turn ---- */
 
-enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN, K_DELETE, K_PAGE };
+enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN, K_DELETE, K_PAGE, K_MAN };
 static volatile LONG g_keys, g_wheel;
 
 void ui_wheel(int delta) { if (wasd_ok()) InterlockedExchangeAdd(&g_wheel, delta); }
@@ -32,7 +33,7 @@ void ui_key(const MSG* m) {
     static const struct { uint8_t vk, what; } k[] = {
         { 'F', K_WHEAT }, { 'H', K_HUT }, { 'C', K_CHICKEN }, { 'G', K_SPEED }, { VK_HOME, K_HOME }, { 'V', K_HOME },
         { VK_ADD, K_FASTER }, { VK_OEM_PLUS, K_FASTER }, { VK_SUBTRACT, K_SLOWER }, { VK_OEM_MINUS, K_SLOWER },
-        { VK_NEXT, K_OUT }, { VK_PRIOR, K_IN }, { VK_DELETE, K_DELETE }, { 'I', K_PAGE } };
+        { VK_NEXT, K_OUT }, { VK_PRIOR, K_IN }, { VK_DELETE, K_DELETE }, { 'I', K_PAGE }, { 'M', K_MAN } };
     if (m->message != WM_KEYDOWN || m->lParam & (1 << 30) || !wasd_ok() || GetKeyState(VK_CONTROL) < 0) return;
     for (int i = 0; i < (int)(sizeof k / sizeof k[0]); i++) if (m->wParam == k[i].vk) InterlockedOr(&g_keys, 1 << k[i].what);
 }
@@ -121,6 +122,35 @@ void ui_group(int g, int what) {
     sprintf(s, "Group %d: %d", g, SIZE(g));
     line(s);
 }
+/* A village man, chosen to be sent somewhere, to a guild above all: those with
+ * nothing to do first, then those at work, and not who is on his way into a
+ * building already. Again: the next one. The view stays, for the click that follows. */
+static void a_man(void) {
+    uint32_t best = 0, first = 0, bk = ~0u, fk = ~0u, was = 0;
+    char s[48];
+    int n = 0, at = 1;
+    if (!ME) return;
+    if (CHOSEN == 1 && MEM32(ME + 0x452) < 5000) was = object(MEM32(ME + 0x452));
+#define MAN_KEY(o) ((MEM8((o) + 0xF6) ? 2u : MEM8((o) + 0xFC) ? 1u : 0u) << 16 | (((o) - MEM32(0x553F90)) / 314 + 1))
+#define MAN(o) (MEM32(o) && !(MEM8((o) + 0x9D) & 0x10) && MEM8((o) + 0xD4) == 103 && MEM8((o) + 0xF4) == 1 && MEM8((o) + 0xF7) == MEM8(0x4843F0) \
+                && (int16_t)MEM16((o) + 0xA0) > 0 && MEM8((o) + 0xF2) != 0x73 && MEM8((o) + 0xF6) != 2)
+    uint32_t wk = was && MAN(was) ? MAN_KEY(was) : 0;
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MAN(o)) {
+        uint32_t k = MAN_KEY(o);
+        n++;
+        if (k < fk) fk = k, first = o;
+        if (k > wk && k < bk) bk = k, best = o;
+    }
+    if (!n) { sound(0x4842E0); line("No village man is free"); return; }
+    if (!best) best = first, bk = fk;
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MAN(o) && MAN_KEY(o) < bk) at++;
+    MEM8(0x5C5B64) = 0; MEM8(0x5E4740) = 0;                   /* nothing to be built, no spell */
+    guest(sub_00427810, ME, 0, NULL);
+    uint32_t a[2] = { best, 1 };
+    guest(sub_00427560, ME, 2, a);
+    sprintf(s, "Village man %d of %d", at, n);
+    line(s);
+}
 /* Mission 24 was saved in 1997 with some fifty villagers chosen: the list has
  * room for 32, and the others lie where the groups are, as groups of 43 and 44
  * that nobody made. A number chose them, at addresses there are not, and the game
@@ -181,10 +211,11 @@ static const struct { const char* ini; const char* name; int at, n, first; const
     { "near", "VILLAGES", offsetof(BattleSet, near_), 2, 0, { "FAR APART", "CLOSE TOGETHER" } },
     { "folk", "PEOPLE", offsetof(BattleSet, folk), 3, 0, { "A FEW", "MORE", "MANY" } },
     { "cut", "CUT CONTENT", offsetof(BattleSet, cut), 3, 1, { "OFF", "ON", "WITH DISASTERS" } },
-    { "age", "AGING", offsetof(BattleSet, age), 4, 0, { "NORMAL", "SLOWER", "VERY SLOW", "NOT AT ALL" } } };
+    { "age", "AGING", offsetof(BattleSet, age), 4, 0, { "NORMAL", "SLOWER", "VERY SLOW", "NOT AT ALL" } },
+    { "beasts", "WILD BEASTS", offsetof(BattleSet, beasts), 4, 0, { "OFF", "LIGHT", "MEDIUM", "HEAVY" } } };
 enum { OPTS = sizeof k_option / sizeof k_option[0], WAY = 0, LAND = 2, WOOD = 8, NONE = 255 };
 /* What is on which page, from its first line on. */
-static const uint8_t k_battle[] = { 0, 1, 3, NONE }, k_more[] = { 4, 13, 5, 14, 6, 15, 7, NONE }, k_lands[] = { LAND, 8, 9, 10, 11, 12, NONE };
+static const uint8_t k_battle[] = { 0, 1, 3, NONE }, k_more[] = { 4, 13, 5, 14, 16, 6, 15, 7, NONE }, k_lands[] = { LAND, 8, 9, 10, 11, 12, NONE };
 static const uint8_t* page_options(uint32_t page) { return page == OPTIONS ? k_battle : page == MORE ? k_more : k_lands; }
 
 /* Quick Play's own: whom one fights says who is there and on which side. */
@@ -495,6 +526,7 @@ void ui_tick(int x, int y) {
     if (k & 1 << K_HUT && map) place(0x71, "Peasant huts can not be built yet");
     if (k & 1 << K_CHICKEN && map) place(0x6F, "Chickens can not be bought yet");
     if (k & 1 << K_PAGE && map) dd_page(-1);
+    if (k & 1 << K_MAN && map) a_man();
     if (k & 1 << K_DELETE && map) build_delete();
     if (k & 1 << K_SPEED) speed(1, 1);
     if (k & 1 << K_FASTER) speed(1, 0);
@@ -559,6 +591,25 @@ static int land_go(int x, int y) {
 }
 
 static int g_closed;                      /* this press shut a building's card */
+/* A spell chosen on the wheel, and a click on the land: the right button casts
+ * it; the left one puts it away. With the mouse as in 1997 the left one casts. */
+static void spell_away(void) {
+    MEM8(0x5E4740) = 0; MEM32(0x6B0858 + 0x1C) = 0;      /* and its sign on the wheel */
+    guest(sub_0041B550, 0x6B0858, 1, &(uint32_t){ 0 });
+}
+void bb_spell_left(void) {
+    if (!g_opt.mouse) { sub_0041B5D0(); return; }
+    spell_away();
+    line("Right click casts a spell");
+    RET(0, 3);
+}
+static void spell_right(int x, int y) {
+    uint32_t a[3] = { MEM8(0x5E4740), MEM32(0x4846D0), MEM32(0x4846D4) };
+    int land = MEM32(0x5EAC80) && !MEM8(0x5EAC8D) && x < 0xAC && y + (int)bb_up > 0x30 && y + (int)bb_up < 0x92;
+    if (g_closed) return;
+    if (land || MEM32(0x48443C) || dd_over(x, y)) { spell_away(); return; }
+    guest(sub_0041B5D0, 0x6B0858, 3, a);   /* too far, or no room there: it says so and stays chosen */
+}
 void bb_right_down(void) {
     g_closed = MEM32(0x640CE8) != 0 || dd_page_on();
     if (dd_page_on()) { dd_page(0); RET(0, 0); return; }
@@ -571,7 +622,8 @@ void bb_right_up(void) {                  /* let go again without having scrolle
     if (!g_opt.mouse) { sub_00427810(); return; }
     RET(0, 0);
     if (build_kill_end() || build_right(x, y)) return;
-    if (MEM8(0x5C5B64) || MEM8(0x5E4740)) { MEM8(0x5E4740) = 0; return; }        /* not here after all */
+    if (MEM8(0x5C5B64)) { MEM8(0x5E4740) = 0; return; }        /* not here after all */
+    if (MEM8(0x5E4740)) { spell_right(x, y); return; }
     if (!g_closed && !MEM32(0x48443C) && land_go(x, y)) return;
     if (g_closed || !me || !MEM8(me + 0x451) || MEM32(0x48443C) || dd_over(x, y)) return;
     uint32_t o = MEM32(0x553F90) + 314 * MEM32(me + 0x452);

@@ -2,7 +2,7 @@
 #   python run_lift.py      -> src/recomp/gen/ (from game/BEASTS.EXE)
 #   build.cmd               -> build/bumpkins.exe
 cmake_minimum_required(VERSION 3.20)
-project(bumpkins VERSION 1.0.1 LANGUAGES C RC)
+project(bumpkins VERSION 1.1.0 LANGUAGES C RC)
 set(BB_VERSION "${PROJECT_VERSION}")
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4 OR NOT MSVC)
   message(FATAL_ERROR "the host is 32-bit MSVC: use build.cmd")
@@ -21,7 +21,7 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen/recomp_dispatch.c")
 endif()
 include(${PCRECOMP}/cmake/pcrecomp_present.cmake)
 include(${PCRECOMP}/cmake/pcrecomp_gen.cmake)
-set(HOST src/runtime/host.c src/runtime/mem.c src/runtime/files.c src/runtime/ddraw.c src/runtime/path.c src/runtime/sound.c src/runtime/state.c src/runtime/net.c src/runtime/netui.c src/runtime/ui.c src/runtime/quick.c src/runtime/build.c src/runtime/battle.c src/runtime/disc.c src/runtime/who.c src/runtime/options.c src/runtime/easy.c)
+set(HOST src/runtime/host.c src/runtime/mem.c src/runtime/files.c src/runtime/ddraw.c src/runtime/path.c src/runtime/sound.c src/runtime/state.c src/runtime/net.c src/runtime/netui.c src/runtime/ui.c src/runtime/quick.c src/runtime/build.c src/runtime/battle.c src/runtime/disc.c src/runtime/who.c src/runtime/options.c src/runtime/easy.c src/runtime/ach.c)
 set(N32 ${PCRECOMP}/runtime/native32)
 set(CMAKE_NINJA_CMCLDEPS_RC OFF)   # its wrapper breaks rc.exe here
 configure_file(src/runtime/version.rc.in version.rc @ONLY)
@@ -29,6 +29,12 @@ add_library(version OBJECT ${CMAKE_CURRENT_BINARY_DIR}/version.rc)   # apart: rc
 add_executable(bumpkins ${HOST} $<TARGET_OBJECTS:version> ${N32}/native32.c
   ${PCRECOMP}/runtime/recomp32/image_loader.c ${PCRECOMP}/runtime/recomp32/recomp_trace.c)
 pcrecomp_gen_sources(bumpkins)
+set(ACH third_party/recomp-achievements/sdk)     # RecompLauncher's achievements; its RetroAchievements part stays off
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${ACH}/CMakeLists.txt")
+  message(FATAL_ERROR "recomp-achievements is missing: git submodule update --init")
+endif()
+add_subdirectory(${ACH} EXCLUDE_FROM_ALL)
+target_link_libraries(bumpkins PRIVATE rl_achievements)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_target(build_id COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_id.py ${CMAKE_CURRENT_BINARY_DIR}/build_id.h BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/build_id.h)
 add_dependencies(bumpkins build_id)

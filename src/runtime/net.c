@@ -498,6 +498,7 @@ void bb_net_step(void) {
     g_step_left = MEM32(STEPS); g_step_known = 1;
     if (!g_in_world) battle_show();
     quick_step();
+    ach_step();
 }
 void bb_net_objects(void) { world_in(); sub_004347E0(); world_out(); }
 /* An object moves as its owner's; the game asks "is it the local player's" on the way. */
@@ -543,6 +544,7 @@ static void click_do(const uint8_t* m) {
 /* A mission's script says it is won or lost; of a battle that is ours to say. */
 void bb_net_script(void) {
     if (battle_on() && MEM16(ARG(0)) == 20) { RET(0, 1); return; }
+    ach_script(ARG(0));
     sub_004013D0();
 }
 /* The game starts a building at once; that and what else build.c does to the world goes the orders' way. */

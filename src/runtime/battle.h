@@ -15,6 +15,7 @@ typedef struct {
     uint8_t who[4], team[4];
     char map[MAPNAME];                    /* A to Z and spaces: the same name and options make the same land */
     uint32_t seed;                        /* this battle's own number; makes the land too if it has no name */
+    uint8_t beasts, spare[3];             /* wild beasts: 0 none, to 3 a lot */
 } BattleSet;
 extern const int k_battle_gold[4];
 BattleSet* ui_quick_set(void);            /* ui.c: Quick Play's */
@@ -37,6 +38,7 @@ void battle_begin(const BattleSet* s, char name[4][24]);
 void battle_start(const BattleSet* s, char name[4][24]);            /* from the title (quick.c) */
 void battle_again(void);
 int  battle_on(void);
+void battle_older(void);                  /* a battle of a state from before the wild beasts */
 BattleSet* battle_set(void);              /* of the battle that is on: in the world, so every copy has it */
 void battle_step(void);                   /* inside the world's step: the same on every copy */
 void battle_show(void);                   /* after it: this player's own ending */
