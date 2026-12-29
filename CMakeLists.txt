@@ -2,7 +2,7 @@
 #   python run_lift.py      -> src/recomp/gen/ (from game/BEASTS.EXE)
 #   build.cmd               -> build/bumpkins.exe
 cmake_minimum_required(VERSION 3.20)
-project(bumpkins VERSION 1.2.0 LANGUAGES C RC)
+project(bumpkins VERSION 1.3.0 LANGUAGES C RC)
 set(BB_VERSION "${PROJECT_VERSION}")
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4 OR NOT MSVC)
   message(FATAL_ERROR "the host is 32-bit MSVC: use build.cmd")

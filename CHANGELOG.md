@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
 
 Does not play together with 1.2.0 or older: everybody needs the same version.
 
