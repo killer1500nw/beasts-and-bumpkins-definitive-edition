@@ -123,6 +123,7 @@ int squad_guards(uint32_t o) { return soldier(o) && MODE(o) == GUARD; }
 /* ---- blows ---- */
 /* Each comrade who fights the same enemy adds 15 in the hundred, up to 60. */
 uint32_t bb_blow(uint32_t victim, uint32_t from, uint32_t damage) {
+    if (from && damage) ui_struck(victim, from);
     if (!from || !damage || damage > 10000 || FOE_OF(from) != victim || !soldier(from)) return damage;
     if (MEM8(victim + 0xD4) != 103 && MEM8(victim + 0xD4) != 104) return damage;
     uint32_t n = 0, t = team(from);

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Does not play together with 1.2.0 or older: everybody needs the same version.
+
+- **Click the red number** beside THIRST or HUNGER: everybody who goes without is chosen, up to 32, and the map shows who is worst off. Click again for the next one
+- **An alarm bell** when a beast or another village begins to attack you. It rings once for each attack, not for every blow: again only after about half a minute of peace, or when it is another place. OPTIONS, SOUND turns it off
+- The royal advisor warns when a villager is dying of thirst or starving
+- The royal advisor warns when no village men are left, and says who can become one again: a footman, archer, wizard, builder or other tradesman who is sent back into the guild of his own trade
+- Easy mode: sickness takes a third of the health it did from your people. It spreads as before
+- Fixed: the advisor counted a bride as a woman lost
+- Fixed: in the story soldiers fought as a group, and kept guard, only against beasts. Since 1.2.0 they took the soldiers of rival villages for friends
+
 ## 1.2.0
 
 - The top bar has a bar for thirst and one for hunger, each with its word in it and followed by what helps: water, milk and ale; bread, eggs ready to eat and meat. In red beside a bar: how many go without

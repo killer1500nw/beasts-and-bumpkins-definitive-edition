@@ -197,8 +197,9 @@ int options_line(int page, int i, char* s, int* plain) {
     switch (page) {
     case O_ROOT: { static const char* const t[] = { "SOUND", "SCREEN", "LANGUAGE", "CONTROLS", "DIFFICULTY" }; if (i >= N(t)) return 0; strcpy(s, t[i]); return 1; }
     case O_SOUND:
-        if (i > 1) return 0;
-        sprintf(s, i ? "SOUND EFFECTS  %d%%" : "MUSIC  %d%%", i ? g_opt.sfx : g_opt.music);
+        if (i > 2) return 0;
+        if (i == 2) sprintf(s, "ALARM WHEN ATTACKED  %s", g_opt.alarm ? "ON" : "OFF");
+        else sprintf(s, i ? "SOUND EFFECTS  %d%%" : "MUSIC  %d%%", i ? g_opt.sfx : g_opt.music);
         return 1;
     case O_SCREEN: {
         int w = 0, h = 0;
@@ -221,8 +222,8 @@ int options_line(int page, int i, char* s, int* plain) {
                          : g_opt.mouse ? "RIGHT CLICK GIVES ORDERS" : "RIGHT CLICK LETS GO");
         return 1;
     case O_DIFFICULTY: {
-        static const char* const t[] = { "EVERYTHING COSTS HALF", "YOUR PEOPLE HAVE DOUBLE HEALTH", "AND AGE HALF AS FAST" };
-        if (i > (g_opt.easy ? 3 : 1)) return 0;
+        static const char* const t[] = { "EVERYTHING COSTS HALF", "YOUR PEOPLE HAVE DOUBLE HEALTH", "THEY AGE HALF AS FAST", "AND SICKNESS HARMS THEM LESS" };
+        if (i > (g_opt.easy ? 4 : 1)) return 0;
         *plain = i > 0;
         strcpy(s, i == 0 ? g_opt.easy ? "STORY  EASY" : "STORY  NORMAL" : g_opt.easy ? t[i - 1] : "THE GAME AS IT WAS MADE");
         return 1; }
@@ -238,6 +239,7 @@ void options_step(int page, int i, int way, int round) {
     int l[8];
     if (page == O_SOUND && i == 0) g_opt.music = volume(g_opt.music, way, round);
     else if (page == O_SOUND && i == 1) g_opt.sfx = volume(g_opt.sfx, way, round);
+    else if (page == O_SOUND && i == 2) { g_opt.alarm ^= 1; if (g_opt.alarm) sound_alarm(); }      /* so it can be heard */
     else if (page == O_SCREEN && i == 0) InterlockedExchange(&g_screen, 1);
     else if (page == O_SCREEN && i == 1 && !g_present.fullscreen) size_step(way);
     else if (page == O_SCREEN && i == 2) g_opt.width = k_shape[(shape() + way + N(k_shape)) % N(k_shape)].width;

@@ -2,7 +2,8 @@
  * Beasts & Bumpkins - the story made easy.
  *
  * DIFFICULTY in the options. Easy: what a player buys costs half, a player's
- * own people have twice the health and grow old at half the pace. The
+ * own people have twice the health and grow old at half the pace, and an
+ * illness takes a third of what it did. The
  * computer's villages keep the rules of 1997, and so do Quick Play and the
  * battles, which have options of their own. In mission 18 wild wolves and dark
  * wolves have half their health, their dens take three times as long to send the
@@ -60,6 +61,9 @@ void bb_heal(void) {
     sub_00453EE0();
 }
 uint32_t bb_hurt(uint32_t o) { uint32_t h = HEALTH(o), n = halves(o); return MEM8(o + 0xD4) == PERSON && n > 2 ? (h * 2 + n - 1) / n : h; }
+
+/* What an illness takes, every 256 steps: 5 to 9, 10 to 19 or 20 to 39 in 1997, whoever it is. A third of it. */
+uint32_t bb_sick(uint32_t o, uint32_t damage) { return easy_for(MEM8(o + 0xF7)) ? (damage + 2) / 3 : damage; }
 
 /* Mission 18: the wild wolves on the way to the healer, and the unseen dens they come out of. */
 enum { BEAST = 104, DEN = 171, WILD = 4, WOLF = 23, DARK_WOLF = 29, WEAK = 0x73, SLOWER = 3 };

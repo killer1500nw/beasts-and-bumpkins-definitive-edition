@@ -1316,6 +1316,23 @@ static int season_name(int x, int draw) {
     for (int y = 0; y < LOW_H; y++) memcpy(s->bits + y * s->pitch + x, q + y * low, (size_t)low);
     return low;
 }
+/* The bar's thirst (1) or hunger (0) at this point, when some go without: its gauge and the red number. */
+static int needy_at(int x, int y) {
+    if (bb_up && y < LOW_H) for (int k = 0; k < 2; k++) {
+        const Good* g = &g_good[k ? G_THIRST : G_HUNGER];
+        if (g->on && g_fed[k][1] && x >= g->x && x < g->x + g->w && y >= g->y && y < g->y + g->h) return k;
+    }
+    return -1;
+}
+/* A click on the bar: its buttons, and those numbers. */
+void bb_bar_click(void) {
+    int needy = MEM32(0x48443C) ? -1 : needy_at((int)ARG(0), (int)ARG(1));
+    if (needy < 0) { bb_bar_at(g_esp + 4); sub_00419D80(); return; }
+    uint32_t snd = MEM32(0x4842D8);
+    guest(sub_00415860, 0, 1, &snd);
+    ui_needy(needy);
+    RET(1, 2);
+}
 static int g_lives[4];                                     /* people, at how many births stop, women, men: for the hint */
 void bb_bar_food(void) {
     static Kept k, tools;
@@ -1677,6 +1694,7 @@ static void panel_out(void) {
     }
     MEM32(PANEL) = 1;
     ui_advise();
+    ui_alarm();
     if (g_test_line && *g_test_line == '#') { net_line(g_test_line + 1); g_test_line = NULL; }
     if (g_test_line) {
         uint32_t a[2] = { 0x6033D8, 1 };

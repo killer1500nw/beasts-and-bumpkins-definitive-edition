@@ -197,6 +197,7 @@ static void opt_save(void) {
     present_ini_set_int("game", "speed", g_opt.speed);
     present_ini_set_int("game", "music", g_opt.music);
     present_ini_set_int("game", "effects", g_opt.sfx);
+    present_ini_set_int("game", "attack_alarm", g_opt.alarm);
     present_ini_set_int("game", "run_in_background", g_opt.background);
     present_ini_set_int("game", "confine_mouse", g_opt.confine);
     present_ini_set_int("game", "cheats", g_opt.cheats);
@@ -214,6 +215,7 @@ static void opt_load(void) {
     g_opt.speed = clampi(present_ini_int("game", "speed", 100), 25, 800);
     g_opt.music = clampi(present_ini_int("game", "music", 80), 0, 100);
     g_opt.sfx = clampi(present_ini_int("game", "effects", 100), 0, 100);
+    g_opt.alarm = present_ini_int("game", "attack_alarm", 1) != 0;
     g_opt.background = present_ini_int("game", "run_in_background", 0) != 0;
     g_opt.confine = present_ini_int("game", "confine_mouse", 1) != 0;
     g_opt.cheats = present_ini_int("game", "cheats", 0) != 0;
@@ -292,7 +294,7 @@ static void start_mission(int n) {
     MEM32(0x5E5CC8) = 1;
 }
 
-enum { M_MISSION = 300, M_SAVE = 100, M_LOAD = 120, M_SPEED = 140, M_MUSIC = 160, M_SFX = 180, M_LANG = 200, M_WIDTH = 210, M_BACK = 220, M_CONFINE, M_CHEATS, M_INTRO, M_MOUSE, M_GROUPS, M_QUIT, M_NHOST = 230, M_NJOIN, M_NCHAT, M_NLEAVE, M_NADDR, M_NOUT, M_NDROP = 240, M_TILES = 250 };
+enum { M_MISSION = 300, M_SAVE = 100, M_LOAD = 120, M_SPEED = 140, M_MUSIC = 160, M_SFX = 180, M_LANG = 200, M_WIDTH = 210, M_BACK = 220, M_CONFINE, M_CHEATS, M_INTRO, M_MOUSE, M_GROUPS, M_QUIT, M_ALARM, M_NHOST = 230, M_NJOIN, M_NCHAT, M_NLEAVE, M_NADDR, M_NOUT, M_NDROP = 240, M_TILES = 250 };
 static const int k_vol[] = { 0, 20, 40, 60, 80, 100 };
 static const char* const k_tiles[] = { "Normal", "Big", "Biggest" };
 static const int k_width[] = { 640, 768, 856, 1120 };
@@ -344,6 +346,7 @@ static void title_menu(void* mv) {
     for (int i = 0; i < N(k_vol); i++) { sprintf(t, "%d%%", k_vol[i]); AppendMenuA(s, MF_STRING | (g_opt.sfx == k_vol[i] ? MF_CHECKED : 0), M_SFX + i, t); }
     s = sub(m, "Language");
     for (int i = 0; i < N(k_lang); i++) AppendMenuA(s, MF_STRING | (options_language_there(i) ? 0 : MF_GRAYED) | (g_opt.language == i ? MF_CHECKED : 0), M_LANG + i, k_lang[i]);
+    AppendMenuA(m, MF_STRING | (g_opt.alarm ? MF_CHECKED : 0), M_ALARM, "Alarm bell when attacked");
     AppendMenuA(m, MF_STRING | (g_opt.background ? MF_CHECKED : 0), M_BACK, "Keep running in the background");
     AppendMenuA(m, MF_STRING | (g_opt.confine ? MF_CHECKED : 0), M_CONFINE, "Keep the mouse in the window");
     AppendMenuA(m, MF_STRING | (g_opt.mouse ? MF_CHECKED : 0), M_MOUSE, "Left click chooses, right click gives orders");
@@ -389,6 +392,7 @@ static void title_command(int id) {
     else if (id >= M_WIDTH && id < M_WIDTH + N(k_width)) g_opt.width = k_width[id - M_WIDTH];
     else if (id >= M_TILES && id < M_TILES + N(k_tiles)) g_opt.tiles = id - M_TILES;
     else if (id >= M_LANG && id < M_LANG + N(k_lang)) g_opt.language = id - M_LANG;
+    else if (id == M_ALARM) g_opt.alarm ^= 1;
     else if (id == M_BACK) g_opt.background ^= 1;
     else if (id == M_CONFINE) g_opt.confine ^= 1;
     else if (id == M_MOUSE) g_opt.mouse ^= 1;

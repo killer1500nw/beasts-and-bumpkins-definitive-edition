@@ -70,6 +70,7 @@ typedef struct {
 typedef struct {
     int speed;                            /* percent */
     int music, sfx;                       /* volume, percent */
+    int alarm;                            /* a bell when the village is attacked */
     int background;                       /* keep running when not in front */
     int confine;                          /* keep the mouse in the window */
     int cheats, language, skip_intro;
@@ -159,11 +160,14 @@ void ui_map_name(const char* s);          /* typed; empty: any */
 const char* ui_map(void);
 enum { GROUP_PICK, GROUP_SET, GROUP_ADD, GROUP_NEW, GROUPS = 10 };
 void ui_groups_clean(void);
+void ui_alarm(void);                      /* rings the bell when an attack begins */
+void ui_struck(uint32_t victim, uint32_t from);
 void ui_advise(void);                     /* the royal advisor's own warnings */
 int  ui_group_size(int g);                /* groups of villagers: 0 to 9, as the keys */
 int  ui_group_chosen(int g);              /* it is what is chosen now */
 int  ui_group_new(void);                  /* several are chosen and are no group yet: the one to make, or -1 */
 void ui_group(int g, int what);
+void ui_needy(int drink);                 /* chooses who goes without food, or drink, and shows where they are */
 void speed_step(int way, int round);      /* host.c */
 int  wasd_ok(void);
 void note(const char* s);
@@ -246,6 +250,7 @@ void     sound_init(const char* wav);
 void     sound_lock(void);
 void     sound_unlock(void);
 void     sound_finish(void);
+void     sound_alarm(void);                /* the village is attacked */
 
 /* state.c */
 int      state_save(const char* path);

@@ -50,23 +50,44 @@ static void no(uint32_t text) { sound(0x4842E0); line(MEM32(text) ? (const char*
 /* ---- the royal advisor's own warnings, about the player's village ----
  * Wheat planted in spring is ripe in autumn, and a bakery makes bread of it: the
  * farm is for milk. Only what changes is news, so a game that is loaded or begun
- * says nothing about how it already is. */
+ * says nothing about how it already is; but for those who are dying of thirst or
+ * hunger, who are told of then too: once, until nobody is and half a season is over. */
 int g_test_plague;                       /* --plague N: every N steps a woman is gone, and halfway somebody falls ill, to test */
 static int builds(uint8_t id) {
     uint32_t me = MEM32(0x4844A8);
     for (int i = 0; me && i < MEM8(me + 0x2BE); i++) if (MEM8(me + 0x27E + i) == id) return 1;
     return 0;
 }
+static uint32_t g_warned;                /* the step of the last one: a second at once would push it away */
 static void warn(const char* s) {
+    g_warned = MEM32(0x4842C4);
     if (g_test_plague) fprintf(stderr, "[advice] step %u: %s\n", MEM32(0x4842C4), s);
     line(s);
+}
+/* Whoever goes into the guild of his own trade comes out as a village man again, for
+ * nothing (0x454FC0). Of those the village has, with such a guild: the first of these. */
+static const struct { uint8_t kind, house; const char *who, *where; } k_trade[] = {
+    { 7, 207, "a footman", "a footmans guild" }, { 19, 145, "an archer", "an archers guild" }, { 8, 152, "a knight", "a knights guild" }, { 6, 154, "a pikeman", "a prison" },
+    { 9, 86, "a wizard", "a wizards guild" }, { 4, 69, "a builder", "a builders guild" }, { 20, 150, "a minstrel", "a minstrels guild" }, { 5, 66, "a tax man", "a town hall" }, { 3, 1, "a priest", "a church" } };
+enum { TRADES = sizeof k_trade / sizeof k_trade[0] };
+static int trade_back(uint8_t me) {
+    int has[TRADES] = { 0 };
+    for (uint32_t o = MEM32(0x554F98), i = 0; o && i < 5000; o = MEM32(o + 4), i++) {
+        uint8_t t = MEM8(o + 0xD4), k = MEM8(o + 0xF4);
+        if (MEM8(o + 0xF7) != me || (int16_t)MEM16(o + 0xA0) <= 0) continue;
+        for (int j = 0; j < TRADES; j++) has[j] |= t == 0x67 ? k == k_trade[j].kind : t == k_trade[j].house ? 2 : 0;
+    }
+    for (int j = 0; j < TRADES; j++) if (has[j] == 3) return j;
+    return -1;
 }
 void ui_advise(void) {
     enum { SEASON = 2880 };              /* steps */
     static uint32_t step, well; static uint8_t whose; static int season, women, sick, begun;
     uint32_t now = MEM32(0x4842C4), s = MEM32(0x484768);
     uint8_t me = MEM8(0x4843F0);
-    int f = 0, ill = 0, bakery = 0, all = 0;
+    static uint32_t calm[2], manned; static int told[2], alone;      /* hunger, thirst; no village man is left, and that was said */
+    enum { READ = 200 };
+    int f = 0, men = 0, boys = 0, ill = 0, bakery = 0, all = 0, dying[2] = { 0 };
     if (begun && now == step) return;
     if (begun && g_test_plague > 1 && (now + (uint32_t)g_test_plague / 2) / (uint32_t)g_test_plague != (step + (uint32_t)g_test_plague / 2) / (uint32_t)g_test_plague)
         for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xF7) == me && MEM8(o + 0xD4) == 0x67 && (int16_t)MEM16(o + 0xA0) > 0 && !MEM8(o + 0x11E)) { MEM8(o + 0x11E) = 1; break; }
@@ -75,7 +96,8 @@ void ui_advise(void) {
     for (uint32_t o = MEM32(0x554F98), i = 0; o && i < 5000; o = MEM32(o + 4), i++) {
         uint8_t t = MEM8(o + 0xD4);
         if (MEM8(o + 0xF7) != me) continue;
-        if (t == 0x67) all++, f += MEM8(o + 0xF4) == 2, ill += MEM8(o + 0x11E) && (int16_t)MEM16(o + 0xA0) > 0;
+        if (t == 0x67 && !(MEM32(o + 0x9C) & 0x200000) && (int16_t)MEM16(o + 0xA0) > 0) for (int k = 0; k < 2; k++) dying[k] += MEM8(o + 0x100 + k) < 0x10;      /* as in the bar */
+        if (t == 0x67) all++, f += MEM8(o + 0xF4) == 2 || MEM8(o + 0xF4) == 33, men += MEM8(o + 0xF4) == 1 || MEM8(o + 0xF4) == 32, boys += MEM8(o + 0xF4) == 13, ill += MEM8(o + 0x11E) && (int16_t)MEM16(o + 0xA0) > 0;
         else if (MEM8(0x6638C7 + 914 * t) == 7) bakery = 1;
     }
     int same = begun && whose == me && now > step && now - step < SEASON && all;
@@ -85,9 +107,61 @@ void ui_advise(void) {
         if (f < women && f == 2) warn("Only two women who can have children are left in the village! Protect all females at all costs!");
         if (f < women && f == 1) warn("Only one woman who can have children is left in the village! Protect all females at all costs!");
         if (ill && !sick && now - well > SEASON / 2) warn("Sickness has broken out in the village, and villagers are falling ill! A priest can heal them.");
-    } else well = now - SEASON;
+        for (int k = 1; k >= 0; k--) {
+            if (!dying[k]) { if (told[k]) told[k] = 0, calm[k] = now; continue; }
+            if (told[k] || now - calm[k] <= SEASON / 2 || now - g_warned < READ) continue;
+            char say[128];
+            sprintf(say, "%s %s! Click the red number beside %s to find them.", dying[k] == 1 ? "One of our villagers is" : "Some of our villagers are",
+                k ? "dying of thirst" : "starving", k ? "THIRST" : "HUNGER");
+            warn(say);
+            told[k] = 1;
+        }
+        if (men) { if (alone) alone = 0, manned = now; }
+        else if (!alone && f && now - manned > SEASON / 2 && now - g_warned >= READ) {
+            int j = trade_back(me);
+            char say[128];
+            if (j >= 0) sprintf(say, "No village men are left! Send %s back into %s, and he becomes a villager again.", k_trade[j].who, k_trade[j].where);
+            else strcpy(say, boys ? "No village men are left! We must wait for our boys to grow up. Keep them safe!" : "No village men are left, and no boys to become men!");
+            warn(say);
+            alone = 1;
+        }
+    } else {
+        well = calm[0] = calm[1] = now - SEASON; g_warned = now - SEASON;
+        told[0] = told[1] = alone = 0; manned = now - SEASON;
+    }
     if (same && sick && !ill) well = now;      /* over: one who falls ill again at once is no news */
     begun = 1; whose = me; step = now; season = (int)s; women = f; sick = ill;
+}
+
+/* ---- the alarm ----
+ * A bell when somebody or something of the player's is struck by a beast or another
+ * village: once, when it begins. It rings again only after a while without a blow, or
+ * when it is another place that is attacked. The blows fall in the step of the world,
+ * whoever is looked at then; what is kept of them is not the world's. */
+static struct { uint32_t step, n; uint8_t x, y, by, kind; } g_struck[4];
+void ui_struck(uint32_t victim, uint32_t from) {
+    uint8_t p = MEM8(victim + 0xF7), q = MEM8(from + 0xF7);
+    if (p > 3 || q == p || battle_team(p) == battle_team(q)) return;
+    g_struck[p].step = MEM32(0x4842C4); g_struck[p].n++;
+    g_struck[p].x = MEM8(victim + 0xD8); g_struck[p].y = MEM8(victim + 0xD9);
+    g_struck[p].by = q; g_struck[p].kind = MEM8(from + 0xF4);
+}
+void ui_alarm(void) {
+    enum { PEACE = 1000, SECONDS = 20, ELSEWHERE = 25 };       /* steps, some 30 seconds; and at any speed so many seconds; squares */
+    static uint32_t seen, last, rang; static uint8_t whose, x, y; static DWORD when; static int begun;
+    uint8_t me = MEM8(0x4843F0);
+    uint32_t now = MEM32(0x4842C4);
+    if (me > 3) return;
+    if (!begun || whose != me || now < last || now < rang) { begun = 1; whose = me; seen = g_struck[me].n; last = rang = 0; when = GetTickCount() - 1000 * SECONDS; }      /* another game */
+    if (g_struck[me].n == seen) return;
+    seen = g_struck[me].n;
+    int far_off = abs(g_struck[me].x - x) > ELSEWHERE || abs(g_struck[me].y - y) > ELSEWHERE;
+    int ring = !last || now - last > PEACE || (far_off && now - rang > PEACE);
+    last = now;
+    if (!ring || GetTickCount() - when < 1000 * SECONDS) return;
+    rang = now; when = GetTickCount(); x = g_struck[me].x; y = g_struck[me].y;
+    fprintf(stderr, "[alarm] step %u: village %u struck at %u,%u by %u, kind %u%s\n", now, me, x, y, g_struck[me].by, g_struck[me].kind, g_opt.alarm ? "" : " (off)");
+    if (g_opt.alarm) sound_alarm();
 }
 
 /* As a click on its tile in the build panel (sub_0041A7B0). */
@@ -193,6 +267,43 @@ static void a_man(void) {
     uint32_t a[2] = { best, 1 };
     guest(sub_00427560, ME, 2, a);
     sprintf(s, "Village man %d of %d", at, n);
+    line(s);
+}
+/* A click on the bar's red number: all who go without food, or drink, are chosen, and
+ * the map shows the worst off. Again: the next one, who comes first in the choice, so
+ * that the face is theirs. The same people as the number counts (ddraw.c). */
+void ui_needy(int drink) {
+    enum { MOST = 32, LOW = 0x20, DYING = 0x10 };
+    static uint32_t seen[MOST]; static int n_seen, was; static DWORD when;
+    uint32_t who[MOST], best = 0;
+    uint8_t me = MEM8(0x4843F0);
+    int n = 0, all = 0, low = 256;
+    char s[48];
+    if (!ME) return;
+    if (was != drink || GetTickCount() - when > 15000) n_seen = 0;
+    was = drink; when = GetTickCount();
+    for (int turn = 0; turn < 2 && !best; turn++) {
+        if (turn) n_seen = 0;                                 /* all have been shown: from the start */
+        n = all = 0;
+        for (uint32_t o = MEM32(0x554F98), i = 0; o && i < 5000; o = MEM32(o + 4), i++) {
+            uint32_t id = (o - MEM32(0x553F90)) / 314;
+            int v = MEM8(o + (drink ? 0x101 : 0x100)), k = 0;
+            if (MEM8(o + 0xF7) != me || MEM8(o + 0xD4) != 103 || MEM32(o + 0x9C) & 0x200000 || (int16_t)MEM16(o + 0xA0) <= 0 || v >= LOW) continue;
+            all++;
+            if (n < MOST) who[n++] = o;
+            while (k < n_seen && seen[k] != id) k++;
+            if (k == n_seen && v < low) low = v, best = o;
+        }
+    }
+    if (!best) return;
+    if (n_seen == MOST) n_seen = 0;
+    seen[n_seen++] = (best - MEM32(0x553F90)) / 314;
+    MEM8(0x5C5B64) = 0; MEM8(0x5E4740) = 0;                   /* nothing to be built, no spell */
+    guest(sub_00427810, ME, 0, NULL);
+    guest(sub_00427560, ME, 2, (uint32_t[]){ best, 1 });
+    for (int i = 0; i < n; i++) if (who[i] != best && !(MEM8(who[i] + 0x9D) & 0x10) && CHOSEN < MOST) guest(sub_00427560, ME, 2, (uint32_t[]){ who[i], 0 });    /* one of them answers */
+    guest(sub_0041AD70, 0, 1, &best);
+    sprintf(s, "%s: %d of %d", drink ? low < DYING ? "Dying of thirst" : "Thirsty" : low < DYING ? "Starving" : "Hungry", n_seen, all);
     line(s);
 }
 /* Ctrl and A: the soldiers on the screen are chosen, and nobody who works, prays or

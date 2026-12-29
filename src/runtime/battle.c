@@ -69,7 +69,7 @@ static uint32_t me(void) { return net_live ? net_me : MEM8(HOME); }
 static uint32_t people(int p) { return MEM16(BLOCK(p) + 0x7E + 103 * 2); }
 int battle_lives(int p) { return p >= 0 && p < 4 && W->set.who[p] != B_CLOSED && !(W->fallen >> p & 1) && people(p); }
 uint32_t battle_team(uint32_t p) {        /* a friend is of the first village of the team */
-    if (p > 3) return p;
+    if (p > 3 || !battle_on()) return p;   /* in the story there are no teams, and what would say so is empty: all the same one */
     for (uint32_t q = 0; q < p; q++) if (W->set.team[q] == W->set.team[p] && W->set.who[q] != B_CLOSED) return q;
     return p;
 }

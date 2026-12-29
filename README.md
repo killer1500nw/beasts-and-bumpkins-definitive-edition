@@ -79,10 +79,11 @@ No emulator, no CD in the drive, no installer.
   go on. The same order twice means go and do not stop, and the hand button puts them on guard where they stand
 - **An easy mode for the story** (OPTIONS, DIFFICULTY): the normal difficulty is the original one from 1997, which
   was and still is extremely hard. Easy makes the missions much more achievable: everything you buy costs half, your own people have double
-  health and age half as fast, and the bride and groom of mission 24 a quarter more still. In mission 18 the wild wolves are weaker and fewer. The computer's villages keep the normal rules. It can be changed in the middle of a
+  health and age half as fast, sickness takes only a third of the health it did, and the bride and groom of mission 24 a quarter more still. In mission 18 the wild wolves are weaker and fewer. The computer's villages keep the normal rules. It can be changed in the middle of a
   mission; in a co-op story the host's choice counts
 - **Achievements** with [RecompLauncher](#achievements): one for each mission and eight more
 - **Save states**, any mission from the menu, volume, language, scaling filters, windowed or fullscreen
+- **An alarm bell** when a beast or another village attacks you: once for each attack, and it can be turned off
 - **Bugs of the original game fixed**: villagers no longer freeze at a door and starve, far-off soldiers no longer ignore orders, and more. [The whole list](#bugs-from-1997-fixed)
 
 ### Bugs from 1997, fixed
@@ -188,6 +189,7 @@ Save states move between the Windows and Linux versions, and both can play toget
 | Mouse wheel, Page Up / Page Down | zoom |
 | F, H, C | place a wheat field, a peasant hut, a chicken |
 | M | chooses a village man, ready to be sent to a guild; again for the next one. Those with nothing to do come first, and whoever is on his way to a guild is left out |
+| Click the red number beside THIRST or HUNGER | chooses the villagers who go without and shows the worst off; again for the next one |
 | Ctrl + A | chooses the soldiers on the screen, up to 32; villagers, priests and wizards are left alone |
 | T | the hand button: the chosen soldiers go on guard, again and they are off it. On guard they step out up to three squares to fight, and come back |
 | G | speed up: the next game speed: 50, 100, 150, 200, 300, 400%, then back to 100% |

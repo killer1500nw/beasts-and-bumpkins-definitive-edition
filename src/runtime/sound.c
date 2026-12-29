@@ -83,6 +83,37 @@ static float sample(const bb_chan* c, uint32_t i) {
                          : (((const uint8_t*)PTR(c->data))[i] - 128) / 128.0f;
 }
 
+/* The alarm: a village's bell, struck six times in haste. Made here, of the
+ * partials a bell has: each its pitch, how loud it is and how long it rings. */
+enum { STROKES = 6, APART = RATE * 42 / 100, RINGS = RATE * 5 / 2, BELL = APART * (STROKES - 1) + RINGS };
+static float* g_bell;
+static int g_bell_at = BELL;
+void sound_alarm(void) {
+    static const float part[][3] = { { .5f, .35f, 1.8f }, { 1, .5f, 1.4f }, { 1.004f, .2f, 1.4f }, { 1.19f, .45f, 1.1f }, { 1.5f, .25f, .9f }, { 2, .6f, .8f }, { 2.006f, .25f, .8f },
+        { 2.51f, .25f, .5f }, { 2.66f, .2f, .45f }, { 3.01f, .2f, .35f }, { 4.17f, .15f, .2f }, { 5.43f, .1f, .12f } };
+    const double tau = 6.283185307179586, note = 350;
+    if (!g_bell) {
+        float *b = calloc(BELL, sizeof *b), *one = calloc(RINGS, sizeof *one), most = 0;
+        if (!b || !one) { free(b); free(one); return; }
+        for (int p = 0; p < (int)(sizeof part / sizeof part[0]); p++) {
+            double w = tau * note * part[p][0] / RATE, k = 2 * cos(w), s1 = -sin(w), s2 = -sin(2 * w), fade = exp(-3 / (part[p][2] * RATE)), a = part[p][1];      /* a sine, from the two before it */
+            for (int i = 0; i < RINGS; i++) { double s = k * s1 - s2; s2 = s1; s1 = s; one[i] += (float)(s * a); a *= fade; }
+        }
+        for (int i = 0; i < RINGS; i++) {
+            if (i < RATE / 500) one[i] *= i / (RATE / 500.0f);                 /* no click at the start, nor at the end */
+            if (i > RINGS - RATE / 10) one[i] *= (RINGS - i) / (RATE / 10.0f);
+        }
+        for (int n = 0; n < STROKES; n++) for (int i = 0; i < RINGS; i++) b[n * APART + i] += one[i] * (n & 1 ? .8f : 1);
+        for (int i = 0; i < BELL; i++) if (fabsf(b[i]) > most) most = fabsf(b[i]);
+        for (int i = 0; i < BELL; i++) b[i] *= .7f / most;
+        free(one);
+        g_bell = b;
+    }
+    sound_lock();
+    g_bell_at = 0;
+    sound_unlock();
+}
+
 static void mix(int16_t* out) {
     static float buf[CHUNK * 2];
     memset(buf, 0, sizeof buf);
@@ -120,6 +151,10 @@ static void mix(int16_t* out) {
             buf[2 * i + 1] += s * r;
             c->pos += step;
         }
+    }
+    for (int i = 0; i < CHUNK && g_bell_at < BELL; i++, g_bell_at++) {
+        float s = g_bell[g_bell_at] * g_opt.sfx / 100.0f;
+        buf[2 * i] += s; buf[2 * i + 1] += s;
     }
     sound_unlock();
     for (int i = 0; i < CHUNK * 2; i++) {
