@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - The top bar has a bar for thirst and one for hunger, each with its word in it and followed by what helps: water, milk and ale; bread, eggs ready to eat and meat. In red beside a bar: how many go without
 - **Do you need more huts?** The number of villagers is now green, yellow or red, and the number after the stroke is how many people your huts allow before births stop, instead of the beds. Green: enough huts. Yellow: four people or fewer to go. Red: no more births until there is another hut. Soldiers and children count as people, cabins do not count as huts. Rest the mouse on it to read what it means, and whether men or women are lacking
