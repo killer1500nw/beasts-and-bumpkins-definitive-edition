@@ -70,14 +70,16 @@ No emulator, no CD in the drive, no installer.
 - **Unit groups**: Ctrl + 1 makes a group, 1 chooses it, 1 twice goes there
 - **Widescreen**: 16:9, 16:10, 21:9 or the original 4:3, with mouse wheel zoom
 - **Modern controls**: left click chooses, right click gives orders; WASD, keyboard shortcuts, Xbox controller. The 1997 mouse is still there as an option
-- **A better interface**: the build panel is always visible, the bars are smaller, and your food and drink stocks are on screen, with the number of villagers, how many there is housing for (10/13), the women who can still have children, and how hungry and thirsty the village is
+- **A better interface**: the build panel is always visible, the bars are smaller, and your food and drink stocks are on screen, with the number of villagers, how many your huts allow before births stop (10/14: green for enough huts, yellow for nearly full, red for full), the women who can still have children, a bar for thirst beside the water, milk and ale, one for hunger beside the bread, eggs and meat, and the season with its name in the middle. A royal advisor tells the news in a speech bubble, and warns you when it is time to plant wheat, when hardly any women are left and when sickness breaks out. The build panel comes in three sizes (OPTIONS, SCREEN): the larger ones are made for the Steam Deck
 - **Game speed**: speed up the slow stretches or slow things down, from 50% to 400%, at any time with one key
 - **An options menu** in the game's own style, on the title and in a game (Esc): music and sound effects, full
   screen or a window and its size, widescreen, language (English, German, French, Italian, Spanish, changed at
   once), and the mouse, "AoE style" or as in 1997
+- **Soldiers who fight as a group**: they help each other, surround an enemy, hit back when attacked on the way and then
+  go on. The same order twice means go and do not stop, and the hand button puts them on guard where they stand
 - **An easy mode for the story** (OPTIONS, DIFFICULTY): the normal difficulty is the original one from 1997, which
   was and still is extremely hard. Easy makes the missions much more achievable: everything you buy costs half, your own people have double
-  health and age half as fast. The computer's villages keep the normal rules. It can be changed in the middle of a
+  health and age half as fast, and the bride and groom of mission 24 a quarter more still. In mission 18 the wild wolves are weaker and fewer. The computer's villages keep the normal rules. It can be changed in the middle of a
   mission; in a co-op story the host's choice counts
 - **Achievements** with [RecompLauncher](#achievements): one for each mission and eight more
 - **Save states**, any mission from the menu, volume, language, scaling filters, windowed or fullscreen
@@ -90,8 +92,20 @@ These were in the original game, and are fixed everywhere, the missions included
 **Villagers**
 
 - **Villagers who did nothing until they died.** Sent to a door they already stood at, they counted as on their way for ever: they never ate or drank again, and starved. Now they go in
+- **The hungry went to the well.** Looking for food, they walked to the nearest building with anything in it, wells too, and drank and paid again and again while bread and eggs were waiting. Now they go to an egg, a bakery or a farm, and to a brewery only when there is nothing better
 - **Women who never found another man.** When a woman's man had died, been trained for another job or moved in with somebody else, she could keep his name for good and never look again. Now she does when somebody is single, and a single man is chosen before one who has a partner
 - **Calling a cow for ever.** Whoever led a cow kept calling it when a fence was in between. Now the hand button (stand still) lets the cow go, and so does a click on the cow
+- **A led cow stopped at gates.** They opened only for people, so in mission 18 she could hardly be brought to the healer. Now a cow somebody leads goes through, and loose cows and beasts still do not
+- **The escort turned back.** In mission 18 women kept calling the men home who took the cow to the healer, and the men forgot where they were sent. Now they are left alone on the way
+- **A village stopped at 40 people**, soldiers counted too: no more children were wanted. Now it grows as long as there are huts for them
+- **Old men who lived for ever.** Trained as a soldier just as he turned old, a man became an old man who never aged and never went hungry. Now he stays a soldier
+- **The Bomberman freed himself** in mission 12, by walking to the prison's gate. Now somebody else has to come
+
+**Soldiers**
+
+- **Chosen soldiers only watched.** Whoever was chosen never looked for an enemy, and stood by while the next one was beaten. Now they fight as a group
+- **Hit on the way, they walked on.** Now they hit back, and then go on to where they were sent
+- **They ran after one who fled** for ever, and left the others alone. Now they let go of someone badly hurt who runs
 
 **Finding the way**
 
@@ -148,7 +162,8 @@ a virtual Steam controller. Please report how it goes.
    `music` folders from a Windows copy that is set up already into the same folder.
 3. In Steam: **Games > Add a Non-Steam Game**, Browse, and choose `bumpkins`. Do
    not force a Proton version for it.
-4. For its controller layout choose the template **Gamepad with Mouse Trackpad**.
+4. The right touchpad is the mouse whatever controller layout Steam uses. If it does
+   nothing, choose the template **Gamepad with Mouse Trackpad**.
 5. Start it, also from Game Mode, and choose your `.cue` file if it asks.
 
 If it does not start, make it executable: `chmod +x bumpkins`.
@@ -173,6 +188,8 @@ Save states move between the Windows and Linux versions, and both can play toget
 | Mouse wheel, Page Up / Page Down | zoom |
 | F, H, C | place a wheat field, a peasant hut, a chicken |
 | M | chooses a village man, ready to be sent to a guild; again for the next one. Those with nothing to do come first, and whoever is on his way to a guild is left out |
+| Ctrl + A | chooses the soldiers on the screen, up to 32; villagers, priests and wizards are left alone |
+| T | the hand button: the chosen soldiers go on guard, again and they are off it. On guard they step out up to three squares to fight, and come back |
 | G | speed up: the next game speed: 50, 100, 150, 200, 300, 400%, then back to 100% |
 | + / - | game speed faster / slower |
 | Home, V | go to your village |
@@ -189,6 +206,7 @@ order, right stick or d-pad scroll, X hold Ctrl (destroy), Y pause, Start menu,
 Back settings, bumpers game speed (slower and faster).
 
 **On Linux and the Steam Deck** the sticks, A, B, X, Y, Start and Back are the same. The
+right touchpad moves the pointer, and pressing it is a left click (Steam must be running). The
 triggers are left and right click, and the d-pad zooms (up, down), goes to your
 village (left) and changes the speed (right). Pressing the left stick opens the on-screen keyboard.
 

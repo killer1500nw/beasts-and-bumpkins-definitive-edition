@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+- The top bar has a bar for thirst and one for hunger, each with its word in it and followed by what helps: water, milk and ale; bread, eggs ready to eat and meat. In red beside a bar: how many go without
+- **Do you need more huts?** The number of villagers is now green, yellow or red, and the number after the stroke is how many people your huts allow before births stop, instead of the beds. Green: enough huts. Yellow: four people or fewer to go. Red: no more births until there is another hut. Soldiers and children count as people, cabins do not count as huts. Rest the mouse on it to read what it means, and whether men or women are lacking
+- The explanations of the numbers in the top bar appear under it, no longer over the numbers
+- The season's sign is in the top bar's corner, a little larger, and the season's name is in the middle of the bar, or as near to it as there is room
+- The top bar's buttons are smaller, to make room
+- **A bigger build panel**: OPTIONS, SCREEN, BOTTOM TOOLBAR (or F10) has normal, big and biggest. Made for the Steam Deck; normal stays the default
+- **A royal advisor** tells the news in a speech bubble at the bottom of the screen: fires, thefts, sick villagers, hints of the missions, why something cannot be built. In 1997 it was a line of orange letters, easily missed. The small white messages, as of other players, are in the middle of the screen
+- **The advisor's own warnings**: each spring that it is time to plant wheat, for a village with a bakery; when only two women who can have children are left, and again at one; and when sickness breaks out in the village
+- **Soldiers fight as a group.** When one is attacked or attacks, all who are within 12 squares join in, chosen or not, up to eight around one enemy, and then go for the next. Each one more on the same enemy adds 15% to the blows, up to 60%. In 1997 a soldier who was chosen never looked for an enemy, one hit on his way did not hit back, and only four were called to help
+- **Ctrl + A** chooses the soldiers on the screen, up to 32: footmen, pikemen, archers, knights and cavaliers, and none of those who work, pray or cast spells. **T** puts the chosen on guard and takes them off again, as the hand button does
+- After a fight soldiers go on to where they were sent, or back to where they stood. The same order again, or an order in the middle of a fight, means go and do not stop. They no longer run across the map after somebody badly hurt who flees
+- **The hand button puts soldiers on guard**: they step out up to three squares to help, and come back. The first press sets it, the next one lifts it
+- All of this is for your own soldiers, and in Quick Play and battles for the computer's villages too. In the story the enemies are as they were
+- Easy mode, mission 18: the wild wolves and dark wolves have half their health, their hidden dens take three times as long to send the next one, and only two of each kind are replaced instead of four
+- Easy mode: the bride and the groom of mission 24 have a quarter more health on top of the double, 370 and 410. If one of them dies the mission is lost
+- The campfire can be built only in Quick Play and multiplayer battles, no longer in the story's missions
+- Steam Deck: the right touchpad is the mouse, and pressing it is a left click, without choosing a controller layout in Steam. Not tried on a real Deck yet
+- Fixed, from 1997: a cow that was led could not go through a gate, so mission 18 could hardly be won: she stayed outside the healer's fence, or in her own pen. Gates now open for a cow somebody leads, still not for loose cows and beasts
+- Fixed, from 1997: in mission 18 the men who took the cow to the healer kept turning back. When a woman wants a child the game calls her man home from anywhere, and forgets where he was sent. In that mission she now lets him be while he leads the cow, is on his way, or stands where he was sent far from home
+- **No more limit of 40 people.** In 1997 no more children were wanted in a village of 40, its soldiers counted too. Now your village grows as long as there are huts, and in Quick Play and battles the computer's villages do too. In the story the enemies keep their 40
+- Fixed, from 1997: a man trained as a soldier just as he turned old became an old man who never aged, was never hungry and lived for ever. Now he stays a soldier. Those who are in an old save grow old like anybody else
+- Fixed, from 1997: in mission 12 the imprisoned Bomberman could free himself by walking to the gate. Now somebody else has to come
+- Fixed: hungry villagers often went to a well instead of to food, and drank and paid there again and again while bread and eggs were waiting. In 1997 any building with something in it counted as food
+- Does not play together with 1.1.1 or older: everybody needs this version
+
 ## 1.1.1
 
 - Fixed: on the Steam Deck, and on any Linux without the 32-bit `libXi`, a right click on the map could end the game. It happened when the game was started through RecompLauncher

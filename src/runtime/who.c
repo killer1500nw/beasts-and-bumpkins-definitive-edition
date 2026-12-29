@@ -102,6 +102,7 @@ void who_tell(uint32_t o, int i, char* to) {
     case 0:
         what = "Health %d%%. When it is gone, they die. Wounds, illness, hunger and thirst take it away.";
         now = v < 85 ? "Badly hurt: keep this one out of trouble!" : v < 170 ? "Wounded, but still standing." : v < 250 ? "Only a scratch or two." : "Nothing wrong here.";
+        if (v >= 85 && squad_guards(o)) now = "On guard: steps out to help, then comes back here.";
         break;
     case 1:
         what = "Fitness %d%%. Food, drink and a home keep it up; ale wears it down.";
@@ -112,7 +113,7 @@ void who_tell(uint32_t o, int i, char* to) {
         now = k <= 2 || (k >= 11 && k <= 14) || k == 17 || k == 7 ? "This one knows no spells, so it is never used." : v < 64 ? "Too tired for all but the smallest spells." : v < 200 ? "Has some left." : "Ready to cast.";
         break;
     case 3:
-        what = "Food %d%%. It runs down until they eat: bread, eggs, apples or meat.";
+        what = "Food %d%%. It runs down until they eat: bread, eggs, milk or meat.";
         now = v < 0x10 ? "Starving, and losing health!" : v < 0x20 ? "Hungry, and unhappy about it." : v <= 0x40 ? "Will want a bite soon." : "Well fed, and the happier for it.";
         break;
     case 4:

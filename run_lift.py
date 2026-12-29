@@ -24,23 +24,25 @@ ENTRY = 0x0046D3D0
 
 # Widescreen (src/runtime/ddraw.c): what the game draws at the right edge of a
 # 640 wide map, moved by bb_extra; and its top bar made as wide as the view.
-BB_TILE = 41                                 # bb.h's
 PATCHES = [
     (0x0040BF76, '0x27Fu', '0x27Fu + bb_extra'), (0x0040BF9B, '0x280u', '0x280u + bb_extra'),
     (0x0040BFA2, '0x27Fu', '0x27Fu + bb_extra'),                     # the season's sign
+    (0x0041E600, 'MEM32(0x5F90E8)', 'bb_box_y()'),
+    (0x0040BF39, 'sub_0041E440', 'bb_news'), (0x0040BF7F, 'sub_0042FD90', 'bb_season'),                       # in the bar's corner (ddraw.c)
+    (0x0040B2D1, 'sub_0041DED0', 'bb_lines'), (0x0040B806, 'sub_0041DED0', 'bb_lines'), (0x0040C51B, 'sub_0041DED0', 'bb_lines'),   # messages, in the middle
     (0x0042AE5A, '0x258u', '(0x258u + bb_extra)'), (0x0042AE6A, '0x280u', '(0x280u + bb_extra)'),   # its hint
     (0x0040BEF7, 'RECOMP_CALL', 'bb_bar_begin(1); RECOMP_CALL', 'bb_bar_end(1); RECOMP_CALL(bb_bar_food);'),   # the top bar (ddraw.c)
     (0x0040C009, 'RECOMP_CALL', 'bb_bar_begin(0); RECOMP_CALL', 'bb_bar_end(0);'),   # the money on it, digit by digit
     (0x0040C022, 'ecx = 0x00559128u;', 'bb_bar_money(); ecx = 0x00559128u;'),
     (0x004058DD, 'RECOMP_CALL', 'bb_bar_at(esp); RECOMP_CALL'),   # clicks on it
-    (0x0042ABF2, 'sub_0041A0B0', 'bb_bar_hint'),   # its hints
+    (0x0042AEF2, '= ebp', '= bb_hint_y(ebp)'), (0x0042ABF2, 'sub_0041A0B0', 'bb_bar_hint'),   # its hints
     (0x0040C49B, 'MEM32(0x4842A0)', '0'),                                            # no "CHEAT" in the corner, over the ale
     (0x0042ABD6, '0x29u', '(0x29u - bb_up)'),
     # what begins under the bar: the map, its middle, the season and its hint
     (0x0040BDF1, '0x29u', 'bb_map_top'), (0x0040BE14, '0x29u', 'bb_map_top'),
     (0x0040BE2C, '0x29u', 'bb_map_top'), (0x0040BE36, '0x29u', 'bb_map_top'),
-    (0x0040BF74, '0x2Eu', '0x2Eu - bb_up'), (0x0040BF92, '0x2Eu', '0x2Eu - bb_up'), (0x0040BFA0, '0x2Eu', '0x2Eu - bb_up'),
-    (0x0042AE65, '0x28u', '(0x28u - bb_up)'), (0x0042AE71, '0x50u', '(0x50u - bb_up)'),
+    (0x0040BF74, '0x2Eu', '0x2Eu - bb_up'), (0x0040BF92, '0x2Eu', '(bb_up ? 8u : 0x2Eu)'), (0x0040BFA0, '0x2Eu', '(bb_up ? 0u : 0x2Eu)'),
+    (0x0042AE65, '0x28u', '(0x28u - bb_up)'), (0x0042AE71, '0x50u', '(bb_up ? 39u : 0x50u)'),
     # and the map of the land: its drawing, what it covers, clicks on it
     (0x0040BF61, 'RECOMP_CALL', 'bb_land_begin(); RECOMP_CALL', 'bb_land_end();'),
     (0x004294FB, 'PUSH32(esp, 0)', 'PUSH32(esp, bb_up ? 0x29u : 0)'),                     # its frame not over the bar
@@ -60,7 +62,7 @@ PATCHES = [
     (0x004057E4, 'MEM32(0x5F90E8)', 'bb_panel_y(MEM32(0x4846B8))'),                       # what a right drag scrolls
     (0x0040BA0A, '0x002FFFFFu', 'bb_map_deep()'), (0x0040BAD3, '0x2FFFFF', 'bb_map_deep()'), (0x0040BB75, '0x002FFFFFu', 'bb_map_deep()'),   # things that far down
     (0x0040BE27, 'MEM32(0x5F90E8)', 'bb_map_h'),                                  # the map to the bottom
-    (0x0041AA01, 'MEM32(eax + 0x44)', '%du' % (BB_TILE + 1)),                            # how far it scrolls
+    (0x0041AA01, 'MEM32(eax + 0x44)', '(bb_tile() + 1)'),                            # how far it scrolls
     # the screen's edges scroll the map over the panel too
     (0x00414D76, 'MEM32(0x5F90DC)', 'MEM32(0x484448)'), (0x00414DC1, 'MEM32(0x5F90DC)', 'MEM32(0x484448)'),
     (0x00414E0C, 'MEM32(0x5F90DC)', 'bb_panel_side()'), (0x00414E65, 'MEM32(0x5F90DC)', 'bb_panel_side()'),
@@ -133,8 +135,11 @@ PATCHES = [
     (0x00434280, 'MEM8(eax + 0xD4)', 'bb_home(eax)'), (0x0043429A, 'MEM32(eax + 0x20)', 'bb_room(eax)'),
     (0x0043FFF3, 'MEM8(ecx + 0xD4)', 'bb_arrive(esi, ecx)'), (0x00442DC0, 'MEM8(eax + 0xD4)', 'bb_home(eax)'), (0x0044638F, 'MEM8(eax + 0xD4)', 'bb_home(eax)'),
     (0x00453B29, 'MEM8(eax + 0xD4)', 'bb_home(eax)'), (0x00453B5D, 'MEM8(eax + 0xD4)', 'bb_home(eax)'),
+    # reported faults: old soldiers, a led cow at a gate, mission 12's prisoner (build.c)
+    (0x00443389, 'eax = MEM32(esi + 0x9C);', 'eax = bb_aged(esi);'), (0x00442D36, 'MEM16(eax + 0x555108)', 'bb_many(eax + 0x554FBC)'), (0x00442D4C, 'RECOMP_CALL(sub_00446300);', 'RECOMP_CALL(bb_call);'), (0x00449ADD, 'RECOMP_CALL(sub_00448D70);', 'RECOMP_CALL(bb_bump);'), (0x00441A39, 'RECOMP_CALL(sub_00435270);', 'if (!bb_led(esi)) RECOMP_CALL(sub_00435270);'), (0x00441A90, 'RECOMP_CALL(sub_004352D0);', 'if (!bb_led(esi)) RECOMP_CALL(sub_004352D0);'),
+    (0x00423326, 'SET_LO8(ecx, MEM8(0x4843F0));', 'SET_LO8(ecx, bb_rescuer(eax) ? MEM8(0x4843F0) : 0xFF);'),
     # couples: a woman whose man has died or left looks again, and takes a single one first (build.c)
-    (0x0044A2E2, 'SET_LO8(eax, MEM8(esi + 0x11D));', 'if (bb_there(esi)) { ecx = esi; RECOMP_CALL(sub_0043FE30); RECOMP_FLAGS_IN(); } SET_LO8(eax, MEM8(esi + 0x11D));'), (0x00442CD2, 'SET_LO8(eax, MEM8(ebx + 0x113));', 'bb_couple(ebx); SET_LO8(eax, MEM8(ebx + 0x113));'), (0x00446557, 'esi = edi;', 'esi = bb_suitor(esi, edi);'),
+    (0x0044A2E2, 'SET_LO8(eax, MEM8(esi + 0x11D));', 'if (bb_there(esi)) { ecx = esi; RECOMP_CALL(sub_0043FE30); RECOMP_FLAGS_IN(); } SET_LO8(eax, MEM8(esi + 0x11D));'), (0x0044612B, 'ecx = MEM32(esi + 0x38);', 'ecx = bb_larder(esi);'), (0x00442CD2, 'SET_LO8(eax, MEM8(ebx + 0x113));', 'bb_couple(ebx); SET_LO8(eax, MEM8(ebx + 0x113));'), (0x00446557, 'esi = edi;', 'esi = bb_suitor(esi, edi);'),
     (0x00440417, 'PUSH32(esp, 4)', 'PUSH32(esp, bb_brew(ecx))'), (0x004508AD, 'ebp = ecx;', 'if (bb_safe(ecx)) goto L_004518E8; ebp = ecx;'),
     (0x0041AAEE, 'PUSH32', 'bb_night(); PUSH32'),
     (0x00448EEA, 'SET_LO8(eax', 'if (bb_worm()) goto L_004497A6; SET_LO8(eax'),
@@ -152,7 +157,11 @@ PATCHES = [
     *[(a, 'sub_00453EE0', 'bb_heal') for a in (0x00440689, 0x00440E40, 0x00440F96, 0x00441287, 0x004434E3, 0x00443A75, 0x0044CC68, 0x0044DDD4, 0x0044DE7D)],
     (0x00437F47, 'esi = ecx;', 'bb_plain(ecx); esi = ecx;'), (0x00443938, 'ecx = ', 'bb_plain(esi); ecx = '),
     (0x00453BE3, 'eax = ', 'bb_plain(esi); eax = '), (0x00453BF9, 'eax = ', 'bb_plain(esi); eax = '),
-    (0x00427E96, 'MEM8(esi + 0xA0)', 'bb_hurt(esi)'),
+    (0x00427E96, 'MEM8(esi + 0xA0)', 'bb_hurt(esi)'), (0x0044EF3C, 'RECOMP_CALL(sub_00442F40);', 'if (!bb_den_waits(esi)) { RECOMP_CALL(sub_00442F40); }'), (0x00443DA2, 'MEM8(esi + 0xE6)', 'bb_den_most(esi)'),
+    # soldiers who fight as a group (squad.c)
+    *[(a, 'sub_0043FAE0', 'bb_walk') for a in (0x0040143F, 0x0040145E, 0x00401510)], (0x00401644, 'sub_0043F440', 'bb_charge'),
+    *[(a, 'sub_004473A0', 'bb_look') for a in (0x004447B6, 0x0044C491, 0x0044CE24)],
+    (0x0045095E, 'esi = MEM32(esp + 0x24);', 'esi = MEM32(esp + 0x24); ebx = bb_blow(ebp, esi, ebx);'),
     (0x00401979, 'sub_0043F740', 'bb_task'),                                             # letting a cow go
     *[(a, 'sub_00453BA0', 'bb_manner') for a in (0x00401A69, 0x00401AEB)],               # and standing still
     (0x0041A577, 'sub_0042FD90', 'bb_icon'), (0x0041A684, 'sub_0042FD90', 'bb_icon'),
@@ -183,7 +192,7 @@ PATCHES = [
 ]
 
 
-NET = 'void bb_loaded(void); void bb_task(void); void bb_manner(void); uint32_t bb_cost(uint32_t, uint32_t); void bb_plain(uint32_t); void bb_heal(void); uint32_t bb_hurt(uint32_t); void bb_night(void); int bb_lodge_draw(uint32_t); uint32_t bb_named(uint32_t); uint32_t bb_name(uint32_t); uint32_t bb_home(uint32_t); uint32_t bb_room(uint32_t); void bb_couple(uint32_t); uint32_t bb_another(uint32_t); int bb_only_fire(void); int bb_there(uint32_t); uint32_t bb_suitor(uint32_t, uint32_t); uint32_t bb_arrive(uint32_t, uint32_t); uint32_t bb_brew(uint32_t); int bb_safe(uint32_t); int bb_worm(void); void bb_raised(uint32_t, uint32_t); uint32_t bb_house_pic(uint32_t); uint32_t bb_fee(uint32_t); void bb_trained(uint32_t); int bb_flame_draw(uint32_t); uint32_t bb_turret(uint32_t); uint32_t bb_cradle(uint32_t); int bb_bolt_past(uint32_t, uint32_t); void bb_tower_shot(uint32_t, uint32_t); int bb_spares(uint32_t, uint32_t); void bb_bridge_down(void); void bb_mirror(void); int bb_ages(uint32_t); void bb_bolt(uint32_t, uint32_t); int bb_drives(uint32_t); void bb_land(void); void bb_land_at(void); int bb_far(uint32_t); int bb_edge(uint32_t, uint32_t); void bb_land_click(void); uint32_t bb_kept(void); uint32_t bb_price(uint32_t, uint32_t); void bb_can_build(void); void bb_build(void); void bb_mark(void); void bb_unmark(void); void bb_first_at(void); void bb_next_at(void); void bb_icon(void); void bb_choose(void); void bb_group_set(void); void bb_group_add(void); void bb_group_stay(void); void bb_group_pick(void); uint32_t bb_talk(uint32_t, uint32_t); uint32_t bb_answer(uint32_t); void bb_net_hover(void); void bb_net_hover1(void); void bb_again(void); void bb_after(void); void bb_build_list(void); void bb_net_mission(void); void bb_net_click(void); void bb_net_step(void); void bb_net_objects(void); void bb_net_ready(void); void bb_net_exec(void); void bb_net_send(void); void bb_net_object(void); void bb_net_order(void); void bb_net_script(void); void bb_net_sound_rand(void); void bb_net_events(void); void bb_net_voice(void); void bb_net_line(void); void bb_net_noise(void); uint32_t bb_me(void); uint32_t bb_my_block(void); uint32_t bb_fog(uint32_t); void bb_computer(void); void bb_target(void); uint32_t bb_team(uint32_t); uint32_t bb_lines_up(void);\n'
+NET = 'uint32_t bb_hint_y(uint32_t); int bb_den_waits(uint32_t); uint8_t bb_den_most(uint32_t); uint32_t bb_aged(uint32_t); void bb_bump(void); void bb_call(void); uint32_t bb_many(uint32_t); int bb_led(uint32_t); int bb_rescuer(uint32_t); void bb_walk(void); void bb_charge(void); void bb_look(void); uint32_t bb_blow(uint32_t, uint32_t, uint32_t); void bb_loaded(void); void bb_task(void); void bb_manner(void); uint32_t bb_cost(uint32_t, uint32_t); void bb_plain(uint32_t); void bb_heal(void); uint32_t bb_hurt(uint32_t); void bb_night(void); int bb_lodge_draw(uint32_t); uint32_t bb_named(uint32_t); uint32_t bb_name(uint32_t); uint32_t bb_home(uint32_t); uint32_t bb_room(uint32_t); void bb_couple(uint32_t); uint32_t bb_larder(uint32_t); uint32_t bb_another(uint32_t); int bb_only_fire(void); int bb_there(uint32_t); uint32_t bb_suitor(uint32_t, uint32_t); uint32_t bb_arrive(uint32_t, uint32_t); uint32_t bb_brew(uint32_t); int bb_safe(uint32_t); int bb_worm(void); void bb_raised(uint32_t, uint32_t); uint32_t bb_house_pic(uint32_t); uint32_t bb_fee(uint32_t); void bb_trained(uint32_t); int bb_flame_draw(uint32_t); uint32_t bb_turret(uint32_t); uint32_t bb_cradle(uint32_t); int bb_bolt_past(uint32_t, uint32_t); void bb_tower_shot(uint32_t, uint32_t); int bb_spares(uint32_t, uint32_t); void bb_bridge_down(void); void bb_mirror(void); int bb_ages(uint32_t); void bb_bolt(uint32_t, uint32_t); int bb_drives(uint32_t); void bb_land(void); void bb_land_at(void); int bb_far(uint32_t); int bb_edge(uint32_t, uint32_t); void bb_land_click(void); uint32_t bb_kept(void); uint32_t bb_price(uint32_t, uint32_t); void bb_can_build(void); void bb_build(void); void bb_mark(void); void bb_unmark(void); void bb_first_at(void); void bb_next_at(void); void bb_icon(void); void bb_choose(void); void bb_group_set(void); void bb_group_add(void); void bb_group_stay(void); void bb_group_pick(void); uint32_t bb_talk(uint32_t, uint32_t); uint32_t bb_answer(uint32_t); void bb_net_hover(void); void bb_net_hover1(void); void bb_again(void); void bb_after(void); void bb_build_list(void); void bb_net_mission(void); void bb_net_click(void); void bb_net_step(void); void bb_net_objects(void); void bb_net_ready(void); void bb_net_exec(void); void bb_net_send(void); void bb_net_object(void); void bb_net_order(void); void bb_net_script(void); void bb_net_sound_rand(void); void bb_net_events(void); void bb_net_voice(void); void bb_net_line(void); void bb_net_noise(void); uint32_t bb_me(void); uint32_t bb_my_block(void); uint32_t bb_fog(uint32_t); void bb_computer(void); void bb_target(void); uint32_t bb_team(uint32_t); uint32_t bb_lines_up(void); uint32_t bb_tile(void); void bb_season(void); void bb_lines(void); uint32_t bb_box_y(void); void bb_news(void);\n'
 
 
 def patch():
@@ -211,7 +220,7 @@ def patch():
                 'uint32_t bb_panel_side(void); void bb_face_begin(void); void bb_face_end(uint32_t); void bb_face_click(void);\n'
                 'void bb_bar_food(void); void bb_bar_hint(void); void bb_jobs_draw(void); void bb_wheel_hint(void); uint32_t bb_wheel_down(void); void bb_left_up(void); void bb_right_down(void); void bb_spell_left(void); void bb_right_up(void); void bb_menu_page(void); void bb_menu_pick(void);\n'
                 'extern uint32_t bb_map_w, bb_map_h, bb_map_top, bb_held[6]; uint32_t bb_map_deep(void); uint32_t bb_big(uint32_t); uint32_t bb_small(uint32_t); uint32_t bb_scroll(uint32_t); void bb_map_pass(void); void bb_box_begin(uint32_t);\n') + text[i:]
-        if re.search(r'bb_(loaded|only_fire|task|manner|cost|plain|heal|hurt|night|lodge_draw|name|home|room|arrive|brew|safe|worm|bolt|raised|house_pic|fee|trained|flame_draw|turret|cradle|tower_shot|spares|bridge_down|mirror|ages|drives|far|edge|land_click|kept|price|can_build|build|mark|unmark|first_at|next_at|icon|choose|computer|target|net_|group_|me|my|fog|team|lines)', text) and NET not in text:
+        if re.search(r'bb_(loaded|only_fire|task|manner|cost|plain|heal|hurt|night|lodge_draw|name|home|room|arrive|brew|safe|worm|bolt|raised|house_pic|fee|trained|flame_draw|turret|cradle|tower_shot|spares|bridge_down|mirror|season|tile|news|box_y|ages|drives|far|edge|land_click|kept|price|can_build|build|mark|unmark|first_at|next_at|icon|choose|computer|target|net_|group_|me|my|fog|team|lines)', text) and NET not in text:
             i = text.index('\n', text.rfind('#include')) + 1
             text = text[:i] + NET + text[i:]
         if text != open(f, encoding='utf-8', newline='').read():

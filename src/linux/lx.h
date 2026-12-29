@@ -36,6 +36,14 @@ char* lx_ask_file(const char* title, const char* const* exts, char* out, int n);
 void lx_progress(const char* title, const char* what, int percent);   /* percent < 0: done with it */
 void lx_modal_turn(void);                             /* one turn of the window while something is up */
 
+/* lx_touch.c: a Steam Deck's right touchpad */
+int  lx_touch(double* dx, double* dy);
+int  lx_touch_not_stick(void);
+void lx_touch_put(int x, int y);
+void lx_touch_seen(int x, int y, int button);         /* a real mouse event; button 0: a move */
+void lx_touch_awake(void);
+void lx_touch_close(void);
+
 /* lx_audio.c */
 void lx_audio_mute(int on);
 /* lx_upnp.c */

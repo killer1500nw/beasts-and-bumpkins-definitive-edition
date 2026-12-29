@@ -337,7 +337,10 @@ int lx_window_message(UINT m, WPARAM w, LPARAM* l) {
 static RECT g_clip; static int g_clipped;
 BOOL WINAPI ClipCursor(const RECT* r) { g_clipped = r != NULL; if (r) g_clip = *r; return TRUE; }      /* held at the next turn */
 BOOL WINAPI GetClipCursor(LPRECT r) { if (g_clipped) *r = g_clip; else *r = (RECT){ 0, 0, 0, 0 }; return TRUE; }
+static int g_warp_x = -1, g_warp_y;         /* where the pointer is, also before the window hears of it */
 BOOL WINAPI SetCursorPos(int x, int y) {
+    g_warp_x = x; g_warp_y = y;
+    lx_touch_put(x, y);
     if (g_win && lx_window_thread()) SDL_WarpMouseInWindow(g_win, x, y);
     lx_post(THE_WINDOW, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
     return TRUE;
@@ -376,6 +379,7 @@ int present_pad_read(present_pad* p) {
 #define AXIS(a) (SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_##a) / 32767.0f)
     p->lx = AXIS(LEFTX); p->ly = AXIS(LEFTY); p->rx = AXIS(RIGHTX); p->ry = AXIS(RIGHTY); p->lt = AXIS(TRIGGERLEFT); p->rt = AXIS(TRIGGERRIGHT);
     for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) if (tapped >> k[i].b & 1 || SDL_GameControllerGetButton(g_pad, (SDL_GameControllerButton)k[i].b)) p->buttons |= k[i].bit;
+    if (lx_touch_not_stick()) { p->rx = p->ry = 0; p->buttons &= ~PRESENT_PAD_RSTICK; }
     if (g_wait_up) { if (p->buttons || p->lt > 0.3f || p->rt > 0.3f) { p->buttons = 0; p->lt = p->rt = 0; } else g_wait_up = 0; }
     return 1;
 }
@@ -391,6 +395,7 @@ static void pad_repeat(void) {
     int n = 0;
     if (!g_pad || !lx_ui_open()) { held = 0; return; }
     float x = AXIS(LEFTX), y = AXIS(LEFTY), rx = AXIS(RIGHTX), ry = AXIS(RIGHTY);
+    if (lx_touch_not_stick()) rx = ry = 0;
     if (fabsf(rx) + fabsf(ry) > fabsf(x) + fabsf(y)) x = rx, y = ry;
     int stick = fabsf(x) > 0.55f || fabsf(y) > 0.55f;
     if (stick) n = fabsf(y) >= fabsf(x) ? y < 0 ? UI_UP : UI_DOWN : x < 0 ? UI_LEFT : UI_RIGHT;
@@ -466,7 +471,7 @@ static void event(const SDL_Event* e) {
             int in = e->window.event == SDL_WINDOWEVENT_FOCUS_GAINED;
             if (in == g_front) break;
             g_front = in;
-            if (!in) all_up();
+            if (in) lx_touch_awake(); else all_up();
             lx_post(THE_WINDOW, WM_ACTIVATEAPP, (WPARAM)in, 0);
         } else if (e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) { SDL_GetRendererOutputSize(g_ren, &g_cw, &g_ch); remember_place(); g_painted = 0; }
         else if (e->window.event == SDL_WINDOWEVENT_MOVED) remember_place();
@@ -495,7 +500,9 @@ static void event(const SDL_Event* e) {
         else if (e->wheel.y) lx_post(THE_WINDOW, WM_MOUSEWHEEL, MAKEWPARAM(buttons, e->wheel.y * WHEEL_DELTA), 0);
         break;
     case SDL_CONTROLLERDEVICEADDED: case SDL_CONTROLLERDEVICEREMOVED: pad_find(); break;
+    case SDL_CONTROLLERAXISMOTION: if (abs(e->caxis.value) > 12000) lx_touch_awake(); break;
     case SDL_CONTROLLERBUTTONDOWN:
+        lx_touch_awake();
         if (!lx_ui_open()) g_tapped |= 1u << (e->cbutton.button & 31);
         if (e->cbutton.which != g_pad_id) {                            /* the one in the hand */
             if (g_pad) SDL_GameControllerClose(g_pad);
@@ -508,12 +515,43 @@ static void event(const SDL_Event* e) {
     case SDL_DROPFILE: SDL_free(e->drop.file); break;
     }
 }
+/* The touchpad, as if it were a mouse. Slow is fine, fast goes far. */
+static void touch(void) {
+    static double x, y, last;
+    double dx, dy, now = lx_ms(), dt = now - last;
+    int b = present_pad_on ? lx_touch(&dx, &dy) : 0, mx, my;
+    last = now;
+    if (!present_pad_on || (!b && !dx && !dy) || (!g_front && b != 2)) return;
+    SDL_Event e = { 0 };
+    int ww, wh;
+    SDL_GetWindowSize(g_win, &ww, &wh);
+    SDL_GetMouseState(&mx, &my);
+    if (g_warp_x >= 0) mx = g_warp_x, my = g_warp_y;
+    if ((int)x != mx || (int)y != my) x = mx + 0.5, y = my + 0.5;
+    if (dx || dy) {
+        double v = sqrt(dx * dx + dy * dy) / (dt < 4 ? 4 : dt > 100 ? 100 : dt) * 1000, k = 0.45 + v * 0.35;      /* v: pads in a second */
+        if (k > 1.4) k = 1.4;
+        x += dx * k * ww; y += dy * k * ww;
+        x = x < 0 ? 0 : x > ww - 1 ? ww - 1 : x;
+        y = y < 0 ? 0 : y > wh - 1 ? wh - 1 : y;
+        lx_touch_put((int)x, (int)y);
+        SDL_WarpMouseInWindow(g_win, g_warp_x = (int)x, g_warp_y = (int)y);
+        e.type = SDL_MOUSEMOTION; e.motion.x = (int)x; e.motion.y = (int)y; e.motion.xrel = 1;
+        event(&e);
+    }
+    if (b) { memset(&e, 0, sizeof e); e.type = b == 1 ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP; e.button.button = SDL_BUTTON_LEFT; e.button.x = (int)x; e.button.y = (int)y; event(&e); }
+}
 void lx_pump(void) {
     SDL_Event e;
     static int grabbed, shown = -1;
     if (!g_win) return;
     int up = lx_ui_open();
-    while (SDL_PollEvent(&e)) event(&e);
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_MOUSEMOTION) { lx_touch_seen(e.motion.x, e.motion.y, 0); g_warp_x = e.motion.x; g_warp_y = e.motion.y; }
+        else if (e.type == SDL_MOUSEBUTTONDOWN) lx_touch_seen(0, 0, 1);
+        event(&e);
+    }
+    touch();
     pad_repeat();
     if (up && !lx_ui_open()) g_wait_up = 1;
     if (!up && lx_ui_open()) all_up();
@@ -534,6 +572,7 @@ void lx_modal_turn(void) {
 void lx_window_close(void) {
     if (!g_open) return;
     forget_textures();
+    lx_touch_close();
     if (g_pad) SDL_GameControllerClose(g_pad);
     g_pad = NULL; g_pad_id = -1;
     if (g_ren) SDL_DestroyRenderer(g_ren);

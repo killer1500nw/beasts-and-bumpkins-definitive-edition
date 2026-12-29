@@ -22,6 +22,7 @@
 #include <math.h>
 #include "present/present.h"
 #include "recomp_funcs.h"
+#include "advisor.h"
 
 #define TRACE(...) do { if (g_trace_dd) fprintf(stderr, "[ddraw] " __VA_ARGS__); } while (0)
 #define UNIMPL(name) do { fprintf(stderr, "[ddraw] %s: not implemented\n", name); return DDERR_UNSUPPORTED; } while (0)
@@ -224,12 +225,24 @@ int dd_view_w(void) {
 #define G_HEIGHT    0x484448u
 #define G_CLIP      0x4EEBC8u            /* x, y, w, h of what the game's pictures may touch */
 enum { TILE = 69, TILE_H = 90, PIC = 71, PRICE = 73,     /* the game's: a tile, its picture's rows, its price's first */
-       SMALL = BB_TILE, SMALL_PIC = 43, SMALL_PRICE = 13, SMALL_H = SMALL_PIC + SMALL_PRICE,
        TILES = 64, STRIP_W = TILES * TILE + 4 };
+/* The panel's tiles on the map, in the size the player chose; the last is the
+ * game's own, with larger prices. The page about a villager leaves room for the small ones only. */
+static const struct { uint8_t w, pic, price, crop; } k_tile[] = { { 41, 43, 13, 41 }, { 55, 57, 16, 47 }, { 69, 71, 18, 55 } };
+static int g_tile;                       /* which it is this turn (panel_out) */
+#define SMALL       ((int)k_tile[g_tile].w)
+#define SMALL_PIC   ((int)k_tile[g_tile].pic)
+#define SMALL_PRICE ((int)k_tile[g_tile].price)
+#define SMALL_H     (SMALL_PIC + SMALL_PRICE)
+uint32_t bb_tile(void) { return (uint32_t)SMALL; }
+uint32_t bb_lines_up(void) { return MEM32(G_MODE) == 2 ? (uint32_t)SMALL_H + 2 : 0; }      /* the game's messages go above the panel */
 static uint8_t g_strip[STRIP_W * TILE_H];
 static struct { int on; Surface* s; Surface was; uint32_t w, h, y, scroll, clip[4]; } g_draw;
 
-enum { BAR_W = 640, BAR_H = 41, LOW_W = 484, LOW_H = 31, LOW_CUT = 325, LOW_STONE = 31, LOW_MONEY = 110 };
+enum { GAUGE_W = 46, GAUGE_H = 13, SEASON_W = 40, SEASON_H = 40 };
+enum { BAR_W = 640, BAR_H = 41, LOW_W = 484, LOW_H = 31, LOW_CUT = 325, LOW_STONE = 31, LOW_MONEY = 110,
+       TOOLS_X = 148, TOOLS_Y = 4, TOOLS_W = 238, TOOLS_H = 33,          /* its seven buttons, and how large they are here */
+       TOOL_X = 112, TOOL_W = 132, TOOL_H = 19, TOOL_Y = 6 };
 static int panel_n(void) {
     uint32_t me = MEM32(0x4844A8);
     int n = me ? MEM8(me + 0x2BE) : 0;
@@ -313,9 +326,9 @@ static void shrink(Pic a, Pic o, int cols) {
         }
 }
 /* A small picture kept, until its original or one of the colors in it changes. */
-typedef struct { uint8_t had[640 * 41], out[484 * 43], used[256]; int cols; uint32_t since; } Kept;
+typedef struct { uint8_t had[640 * 41], out[484 * 43], used[256]; int cols, w, h; uint32_t since; } Kept;
 static uint8_t* kept(Kept* k, Pic a, int w, int h, int cols) {
-    int same = k->since && k->cols == cols;
+    int same = k->since && k->cols == cols && k->w == w && k->h == h;
     for (int y = 0; y < a.h && same; y++) same = !memcmp(k->had + y * a.w, a.p + y * a.pitch, (size_t)a.w);
     for (int i = 0; i < 256 && same; i++) same = !k->used[i] || g_changed[i] <= k->since;
     if (same) return k->out;
@@ -324,7 +337,7 @@ static uint8_t* kept(Kept* k, Pic a, int w, int h, int cols) {
     memset(k->used, 0, sizeof k->used);
     for (int i = 0; i < a.w * a.h; i++) k->used[k->had[i]] = 1;
     for (int y = 0; y < h; y++) for (int x = 0; x < cols; x++) k->used[k->out[y * w + x]] = 1;
-    k->cols = cols; k->since = g_turn;
+    k->cols = cols; k->w = w; k->h = h; k->since = g_turn;
     return k->out;
 }
 void dd_grass(int x, int y, int w, int h) {
@@ -336,20 +349,28 @@ void dd_grass(int x, int y, int w, int h) {
     for (int v = 0; v < h; v++) for (int u = 0; u < w; u++) { r = r * 1103515245u + 12345u; s->bits[(y + v) * s->pitch + x + u] = c[r >> 20 & 3]; }
 }
 static void panel_put(void) {
-    static Kept tile[TILES];
-    const uint8_t* pic[TILES];
+    static Kept tile[TILES], price[TILES];
+    static uint8_t cut[TILE * 13];
+    const uint8_t *pic[TILES], *cost[TILES];
     Surface* s = g_draw.s;
     int n = panel_n(), w = panel_right(), top = (int)MEM32(G_HEIGHT) - SMALL_H, scroll = panel_scroll();
     colors_now();
-    for (int i = 0; i < n; i++) pic[i] = kept(&tile[i], (Pic){ g_strip + i * TILE, STRIP_W, TILE, PIC }, SMALL, SMALL_PIC, SMALL);
+    int crop = k_tile[g_tile].crop;
+    for (int i = 0; i < n; i++) {
+        pic[i] = kept(&tile[i], (Pic){ g_strip + i * TILE, STRIP_W, TILE, PIC }, SMALL, SMALL_PIC, SMALL);
+        for (int c = 0; c < crop; c++) {                                        /* its edges, and the middle with the number */
+            const uint8_t* q = g_strip + i * TILE + PRICE * STRIP_W + (c < 6 ? c : c >= crop - 6 ? c + TILE - crop : c + (TILE - crop) / 2);
+            for (int y = 0; y < 13; y++) cut[y * crop + c] = q[y * STRIP_W];
+        }
+        cost[i] = kept(&price[i], (Pic){ cut, crop, crop, 13 }, SMALL, SMALL_PRICE, SMALL);
+    }
     if (w > s->w) w = s->w;
     for (int x = 0; x < w; x++) {
         int at = x + scroll, i = at / SMALL, c = at % SMALL;
         uint8_t* d = s->bits + top * s->pitch + x;
         if (i >= n) i = n - 1, c = SMALL - 1;                                   /* the last one's edge */
         for (int y = 0; y < SMALL_PIC; y++) d[y * s->pitch] = pic[i][y * SMALL + c];
-        const uint8_t* q = g_strip + i * TILE + PRICE * STRIP_W + (c < 6 ? c : c >= SMALL - 6 ? c + TILE - SMALL : c + (TILE - SMALL) / 2);
-        for (int y = 0; y < SMALL_PRICE; y++) d[(SMALL_PIC + y) * s->pitch] = q[y * STRIP_W];
+        for (int y = 0; y < SMALL_PRICE; y++) d[(SMALL_PIC + y) * s->pitch] = cost[i][y * SMALL + c];
     }
 }
 /* The game says next which part of the screen it drew on: args, or 0. */
@@ -442,6 +463,44 @@ static void again(uint32_t* was, uint32_t* left, const uint32_t* now) {      /* 
         memcpy(was, now, 16); *left = 3;
     }
 }
+/* What stays over the map while it scrolls: the game moves its last frame along,
+ * and the letters with it. So what is under them is kept, and put back before
+ * the game draws again. */
+typedef struct { uint8_t *bits, *px; int x, y, w, h, pitch, size; } Under;
+static Under g_under[2][2];              /* the news, the white lines; on each of the two pictures it draws in turn */
+static void under_keep(int i, int x0, int y0, int x1, int y1) {
+    Surface* s = g_primary ? g_primary->back : NULL;
+    if (!s || s->bpp != 8) return;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int)MEM32(G_WIDTH)) x1 = (int)MEM32(G_WIDTH);
+    if (y1 > s->h) y1 = s->h;
+    int w = x1 - x0, h = y1 - y0;
+    if (w <= 0 || h <= 0) return;
+    Under* u = &g_under[i][g_under[i][0].bits && g_under[i][0].bits != s->bits];
+    if (w * h > u->size) {
+        uint8_t* p = (uint8_t*)realloc(u->px, (size_t)w * h);
+        if (!p) return;
+        u->px = p; u->size = w * h;
+    }
+    if (g_under[i][1].bits == s->bits) g_under[i][1].bits = NULL;
+    u->bits = s->bits; u->x = x0; u->y = y0; u->w = w; u->h = h; u->pitch = s->pitch;
+    for (int y = 0; y < h; y++) memcpy(u->px + y * w, s->bits + (y0 + y) * s->pitch + x0, (size_t)w);
+}
+/* The picture on the screen is what the game moves along; the one it draws on
+ * next has just got back what was under the pointer, letters and all: so that
+ * one is cleaned a second time. */
+static void under_back(void) {
+    for (int i = 1; i >= 0; i--) for (int k = 0; k < 2; k++) {
+        Under* u = &g_under[i][k];
+        uint8_t* to = u->bits;
+        int next = g_primary && (!g_primary->back || to == g_primary->back->bits);
+        if (!to) continue;
+        if (!next && (!g_primary || to != g_primary->bits)) { u->bits = NULL; continue; }
+        if (next) u->bits = NULL;
+        for (int y = 0; y < u->h; y++) memcpy(to + (u->y + y) * u->pitch + u->x, u->px + y * u->w, (size_t)u->w);
+    }
+}
 static void tabs_draw(void) {
     static uint32_t was[4], left;
     int8_t tab[GROUPS + 1];
@@ -453,7 +512,7 @@ static void tabs_draw(void) {
         for (int i = 0; i < n; i++) {
             int x = TAB_X + i * (TAB_W + TAB_GAP), g = tab[i] & 15, add = tab[i] >= 16, on = !add && ui_group_chosen(g);
             char t[8];
-            if (x + TAB_W > (int)g_draw.w) break;
+            if (x + TAB_W > (int)g_draw.w - SEASON_W) break;
             uint8_t* p = s->bits + (LOW_H + 3) * s->pitch + x;
             for (int y = 0; y < TAB_H; y++) for (int q = 0; q < TAB_W; q++)
                 p[y * s->pitch + q] = y < 1 + on || q < 1 + on || y >= TAB_H - 1 - on || q >= TAB_W - 1 - on ? on ? gold : stone : dark;
@@ -551,7 +610,7 @@ void dd_keep(int i, uint32_t key, int x, int y, void (*draw)(int i, int x, int y
     dd_kept(i, key, x, y);
 }
 /* One of the leftover pictures of the goods (112x91), or a pine (55x59), made small. */
-enum { STEAK = 4, LEG = 7, PINE = 99, GOOD_W = 28, GOOD_H = 24 };
+enum { HEN = 1, STEAK = 4, LEG = 7, PINE = 99, GOOD_W = 28, GOOD_H = 24 };
 static void good_small(uint8_t* to, int pitch, int w, int h, int x, int y, int which) {
     enum { W = 192, H = 160 };
     static struct { uint32_t since; int had; uint8_t pic[GOOD_W * GOOD_H], mask[GOOD_W * GOOD_H]; } k[3];
@@ -994,12 +1053,18 @@ void bb_bar_end(int fresh) {
     }
 }
 /* ---- what there is to eat and drink ----
- * In the bar's right end, where the buttons were: the villagers, the women among
- * them who can have children (grown up and not old: without one there are no more
- * births), how well they are fed (a mean, and how many go hungry), and the bread,
- * milk, water and ale in all of their own buildings together. */
-enum { G_PEOPLE, G_WOMEN, G_FED, G_BREAD, G_MILK, G_WATER, G_ALE, G_MEAT, GOODS };
-static int g_good_x[GOODS + 1], g_good[GOODS], g_fed[4];      /* food and drink in percent, who is hungry or thirsty, who dies of it */
+ * In the bar's right end, where the buttons were: the villagers, and the women
+ * among them who can have children (grown up and not old: without one there are
+ * no more births). Then how much the village has drunk, and beside it the water,
+ * milk and ale there is; and how much it has eaten, with the bread, the eggs
+ * ready and the meat. The buildings' stores are counted together. (Eggs are
+ * eaten where the hen lays them. Apples only go into ale.) Where all of that does not fit in a row, drink
+ * goes over food, both small. The season has the corner. */
+enum { G_PEOPLE, G_WOMEN, G_THIRST, G_WATER, G_MILK, G_ALE, G_HUNGER, G_BREAD, G_EGG, G_MEAT, GOODS };
+typedef struct { int on, x, y, w, h; } Good;
+static Good g_good[GOODS];          /* where each is on the screen */
+static int g_name_x, g_name_w;                                /* the season's name: in the middle, or as near to it as there is room */
+static int g_fed[2][3];                                       /* food, drink: percent, who goes without, who dies of it */
 static uint8_t g_food[BAR_W * BAR_H], g_stroke;
 enum { A_MAN, A_WOMAN, A_BOY, FACES };
 static void face_small(uint8_t* to, int w, int h, int who) {        /* a villager's picture, over the stone */
@@ -1042,144 +1107,479 @@ static void house_small(uint8_t* to) {
     c['W'] = nearest(206, 198, 184); c['w'] = nearest(160, 152, 144); c['s'] = nearest(130, 124, 120); c['b'] = nearest(110, 66, 30); c['y'] = nearest(250, 220, 110);
     for (int y = 0; y < 28; y++) for (int x = 0; x < 28 && k[y][x]; x++) if (k[y][x] != ' ') to[y * BAR_W + x] = c[(int)k[y][x]];
 }
-/* How well fed the village is: a loaf and a drop, a gauge beside each, 0 to 255 as on a villager's own page. */
-static void fed_small(uint8_t* to, int food, int drink) {
-    static const char* const k[2][11] = {
-        { "           ", "   ooooo   ", "  oTTTTTo  ", " oTdTTdTTo ", "oTTdTTdTTTo", "oTTTdTTdTTo", "oTTTTTTTTTo", "ottttttttto", " ooooooooo ", "           ", "           " },
-        { "     o     ", "    oBo    ", "    oBo    ", "   oBBBo   ", "   oBBBo   ", "  oBBBBBo  ", "  oWBBBBo  ", "  oWBBBBo  ", "  oBWBBBo  ", "   oBBBo   ", "    ooo    " } };
-    uint8_t c[128] = { 0 }, dark = nearest(30, 24, 20), empty = nearest(70, 62, 58);
-    c['o'] = dark; c['T'] = nearest(236, 176, 84); c['t'] = nearest(190, 126, 50); c['d'] = nearest(150, 92, 34); c['B'] = nearest(70, 140, 236); c['W'] = nearest(210, 232, 255);
-    for (int i = 0; i < 2; i++) {
-        int v = i ? drink : food, y0 = 7 + i * 14;
-        uint8_t full = v > 0x40 ? nearest(80, 200, 60) : v >= 0x20 ? nearest(240, 200, 50) : nearest(226, 50, 36);
-        for (int y = 0; y < 11; y++) for (int x = 0; x < 11; x++) if (k[i][y][x] != ' ') to[(y0 + y) * BAR_W + x] = c[(int)k[i][y][x]];
-        for (int y = 0; y < 10; y++) for (int x = 0; x < 40; x++)
-            to[(y0 + y) * BAR_W + 14 + x] = !y || y == 9 || !x || x == 39 ? dark : (x - 1) * 255 < v * 38 ? full : empty;
+/* A picture's frame without what is empty around it, as large as fits in w by h. */
+typedef struct { uint32_t pic, since; int frame, w, h; uint8_t px[36 * 36], mask[36 * 36]; } Icon;
+static const Icon* icon_of(uint32_t pic, int frame, int w, int h, int day) {
+    enum { P = 128 };
+    static Icon icons[48];
+    static uint8_t a[P * P], b[P * P];
+    static int next;
+    Icon* k = NULL;
+    for (int i = 0; i < 48 && !k; i++) if (icons[i].pic == pic && icons[i].frame == frame && icons[i].w == w && icons[i].h == h) k = &icons[i];
+    if (k && k->since == g_turn) return k;
+    if (!k) k = &icons[next++ % 48];
+    memset(k, 0, sizeof *k);
+    k->pic = pic; k->frame = frame; k->w = w; k->h = h; k->since = g_turn;
+    Surface *s = g_draw.s, was = *s;
+    uint32_t gw = MEM32(G_WIDTH), clip[4];
+    int x0 = P, y0 = P, x1 = 0, y1 = 0, dark = day ? dd_day(pic) : 0;
+    memcpy(clip, PTR(G_CLIP), 16);
+    s->w = s->pitch = s->h = P;
+    MEM32(G_WIDTH) = P; MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = MEM32(G_CLIP + 12) = P;
+    memset(a, 1, sizeof a); memset(b, 2, sizeof b);
+    s->bits = a; picture(pic, 0, 0, frame);
+    s->bits = b; picture(pic, 0, 0, frame);
+    if (day) dd_day_end(pic, dark);
+    s->bits = was.bits; s->w = was.w; s->h = was.h; s->pitch = was.pitch;
+    MEM32(G_WIDTH) = gw; memcpy(PTR(G_CLIP), clip, 16);
+    for (int q = 0; q < P * P; q++) if (a[q] == b[q]) {
+        int u = q % P, v = q / P;
+        if (u < x0) x0 = u;
+        if (u >= x1) x1 = u + 1;
+        if (v < y0) y0 = v;
+        if (v >= y1) y1 = v + 1;
+    }
+    if (x1 <= x0) return k;
+    int iw = x1 - x0, ih = y1 - y0, ow = w, oh = ih * w / iw;
+    if (oh > h) oh = h, ow = iw * h / ih;
+    if (ow < 1) ow = 1;
+    if (oh < 1) oh = 1;
+    int ox = (w - ow) / 2, oy = (h - oh) / 2;
+    for (int y = 0; y < oh; y++) for (int x = 0; x < ow; x++) {
+        int all = 0, in = 0, cr = 0, cg = 0, cb = 0;
+        int u0 = x * iw / ow, u1 = ((x + 1) * iw + ow - 1) / ow, v0 = y * ih / oh, v1 = ((y + 1) * ih + oh - 1) / oh;
+        for (int v = v0; v < v1; v++) for (int u = u0; u < u1; u++) {
+            int q = (y0 + v) * P + x0 + u;
+            all++;
+            if (a[q] != b[q]) continue;
+            in++; cr += (int)(g_lut[a[q]] >> 16 & 255); cg += (int)(g_lut[a[q]] >> 8 & 255); cb += (int)(g_lut[a[q]] & 255);
+        }
+        if (in * 2 <= all) continue;
+        k->mask[(oy + y) * w + ox + x] = 1;
+        k->px[(oy + y) * w + ox + x] = nearest(cr / in, cg / in, cb / in);
+    }
+    return k;
+}
+static void icon_put(const Icon* k, int x, int y) {
+    Surface* s = g_draw.s;
+    for (int v = 0; v < k->h; v++) for (int u = 0; u < k->w; u++)
+        if (k->mask[v * k->w + u] && x + u >= 0 && x + u < s->w && y + v < s->h) s->bits[(y + v) * s->pitch + x + u] = k->px[v * k->w + u];
+}
+/* The bar's bare stone, there and back, for as much as is asked. */
+static void stone(int x, int y, int w, int h) {
+    static Kept k;
+    static uint8_t raw[124 * BAR_H];
+    enum { SW = 94 };
+    Surface* s = g_draw.s;
+    for (int v = 0; v < BAR_H; v++) for (int u = 0; u < 124; u++) raw[v * 124 + u] = g_bar[v * BAR_W + 393 + (u < 62 ? u : 123 - u)];
+    const uint8_t* q = kept(&k, (Pic){ raw, 124, 124, BAR_H }, SW, LOW_H, SW);
+    for (int v = 0; v < h; v++) for (int u = 0; u < w; u++) {
+        int r = y + v < LOW_H ? y + v : 2 * LOW_H - 5 - (y + v);            /* below the bar: up again, without its edge */
+        if (x + u >= 0 && x + u < s->w) s->bits[(y + v) * s->pitch + x + u] = q[r * SW + (x + u) % SW];
     }
 }
-enum { FED_W = 58 };
-void bb_bar_food(void) {
-    static const uint8_t frame[GOODS] = { 0, 0, 0, 1, 2, 0, 3, 0 };
+static void words(int x, int y, const char* t, uint8_t c) {                 /* capitals of 5 by 7 */
+    static const struct { char c; uint8_t row[7]; } font[] = { { 'E', { 31,16,16,30,16,16,31 } }, { 'G', { 14,17,16,23,17,17,14 } }, { 'H', { 17,17,17,31,17,17,17 } },
+        { 'I', { 14,4,4,4,4,4,14 } }, { 'N', { 17,25,21,21,19,17,17 } }, { 'R', { 30,17,17,30,20,18,17 } }, { 'S', { 15,16,16,14,1,1,30 } }, { 'T', { 31,4,4,4,4,4,4 } }, { 'U', { 17,17,17,17,17,17,14 } } };
+    Surface* s = g_draw.s;
+    for (; *t; t++, x += 6) for (int i = 0; i < 9; i++) if (font[i].c == *t)
+        for (int v = 0; v < 7; v++) for (int u = 0; u < 5; u++) if (font[i].row[v] >> (4 - u) & 1) s->bits[(y + v) * s->pitch + x + u] = c;
+}
+/* How well the village has eaten or drunk, 0 to 255 as on a villager's own page, and which of the two. */
+static void gauge(int x, int y, int v, const char* name) {
+    Surface* s = g_draw.s;
+    uint8_t dark = nearest(24, 20, 18), empty = nearest(70, 62, 58);
+    uint8_t full = v > 0x40 ? nearest(48, 150, 40) : v >= 0x20 ? nearest(200, 140, 20) : nearest(200, 40, 30);
+    for (int b = 0; b < GAUGE_H; b++) for (int a = 0; a < GAUGE_W; a++)
+        s->bits[(y + b) * s->pitch + x + a] = !a || !b || a == GAUGE_W - 1 || b == GAUGE_H - 1 ? dark : (a - 1) * 255 < v * (GAUGE_W - 2) ? full : empty;
+    words(x + 7, y + 4, name, dark);
+    words(x + 6, y + 3, name, nearest(255, 250, 235));
+}
+/* Are there huts enough for more children? Like a traffic light: plenty, nearly none left, none. */
+enum { ROOMY, NEARLY, FULL };
+static int light(int all, int limit) { return all >= limit ? FULL : all + 4 >= limit ? NEARLY : ROOMY; }
+/* What was drawn on the strip from x0 to x1 since it looked like bare, in the light's color, as bright as it was. */
+static void lit(const uint8_t* bare, int x0, int x1, int which) {
+    static const uint8_t rgb[3][3] = { { 90, 235, 70 }, { 255, 245, 70 }, { 255, 80, 60 } };
+    uint8_t to[256], known[256] = { 0 };
+    for (int y = 0; y < BAR_H; y++) for (int x = x0; x < x1; x++) {
+        uint8_t* p = g_food + y * BAR_W + x;
+        if (*p == bare[y * BAR_W + x]) continue;
+        if (!known[*p]) {
+            int r = (int)(g_lut[*p] >> 16 & 255), g = (int)(g_lut[*p] >> 8 & 255), b = (int)(g_lut[*p] & 255), most = r > g ? r : g;
+            if (b > most) most = b;
+            most = most * (which == FULL ? 7 : 5) / 4;
+            if (most > 255) most = 255;
+            known[*p] = 1; to[*p] = nearest(rgb[which][0] * most / 255, rgb[which][1] * most / 255, rgb[which][2] * most / 255);
+        }
+        *p = to[*p];
+    }
+}
+/* The villagers, at how many births stop, and the women, into the strip; how wide that is. house: 2 with its picture, 1 only the number, 0 none. */
+static int people(int all, int limit, int women, int house, int draw) {
+    Surface* s = g_draw.s;
+    int x = 12;
+    char t[12];
+    if (draw) {
+        for (int y = 0; y < BAR_H; y++) for (int i = 0; i < BAR_W; i++) { int q = i % 124; g_food[y * BAR_W + i] = g_bar[y * BAR_W + 393 + (q < 62 ? q : 123 - q)]; }
+        face_small(g_food + 6 * BAR_W + x, 28, 28, A_MAN);
+        face_small(g_food + 6 * BAR_W + x + 24, 28, 28, A_WOMAN);
+        face_small(g_food + 14 * BAR_W + x + 16, 20, 20, A_BOY);
+    }
+#define STRIP (s->bits = g_food, s->w = s->pitch = BAR_W, s->h = BAR_H, MEM32(G_WIDTH) = BAR_W, MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0, MEM32(G_CLIP + 8) = BAR_W, MEM32(G_CLIP + 12) = BAR_H)
+    if (draw) STRIP;
+    static uint8_t bare[BAR_W * BAR_H];
+    x += 54;
+    int from = x;
+    if (draw) memcpy(bare, g_food, sizeof bare);
+    sprintf(t, "%d", all);
+    for (const char* c = t; *c; c++, x += 13) if (draw) picture(MEM32(0x5F9174), x, 14, *c - '0');
+    if (house) {
+        if (draw) for (int v = 0; v < 14; v++) for (int u = 0; u < 3; u++) g_food[(27 - v) * BAR_W + x + 1 + v / 2 + u] = g_stroke;
+        x += 13;
+        sprintf(t, "%d", limit);
+        for (const char* c = t; *c; c++, x += 13) if (draw) picture(MEM32(0x5F9174), x, 14, *c - '0');
+    }
+    if (draw) lit(bare, from, x, light(all, limit));
+    if (house) {
+        if (house > 1) { if (draw) house_small(g_food + 6 * BAR_W + x + 4); x += 34; }
+    }
+    x += 6;
+    g_good[G_PEOPLE].w = x * LOW_W / BAR_W;
+    if (draw) { face_small(g_food + 6 * BAR_W + x, 28, 28, A_WOMAN); STRIP; }
+    x += 30;
+    sprintf(t, "%d", women);
+    for (const char* c = t; *c; c++, x += 13) if (draw) picture(MEM32(0x5F9174), x, 14, *c - '0');
+#undef STRIP
+    x += 6;
+    g_good[G_WOMEN].w = x * LOW_W / BAR_W - g_good[G_PEOPLE].w;
+    return x * LOW_W / BAR_W;
+}
+static int digits(int n) { int d = 1; while (n > 9) n /= 10, d++; return d; }
+/* A row of the food's part at x, y: the gauge, how many go without, and the goods in it. small: one of two rows. Gives its width. */
+static int row(int x, int y, int first, const int* n, const uint8_t* there, int v, int tiny, int draw) {
+    static const uint8_t frame[GOODS] = { 0, 0, 0, 0, 2, 3, 0, 1, HEN, STEAK };
+    int from = x, last = first == G_THIRST ? G_ALE : G_MEAT, h = tiny ? 15 : LOW_H;
+    char t[12];
+    Surface* s = g_draw.s;
+    if (draw) gauge(x, tiny ? y + 1 : 9, v, first == G_THIRST ? "THIRST" : "HUNGER");
+    x += GAUGE_W + 2;
+    if (n[first]) {                                                          /* in red: these go without */
+        sprintf(t, "%d", n[first]);
+        if (draw) {
+            int big = tiny ? 1 : 2, ty = tiny ? y + 4 : 8;
+            small_text(s->bits + (ty + 1) * s->pitch + x + 1, s->pitch, t, big, nearest(24, 20, 18));
+            small_text(s->bits + ty * s->pitch + x, s->pitch, t, big, nearest(255, 70, 50));
+        }
+        x += digits(n[first]) * (tiny ? 6 : 12) + 1;
+    }
+    if (draw) g_good[first] = (Good){ 1, from, y, x - from, h };
+    for (int i = first + 1; i <= last; i++) {
+        if (draw) g_good[i].on = there[i];
+        if (!there[i]) continue;
+        int at = x, big = i == G_MEAT || i == G_EGG;
+        x += tiny ? 2 : 4;
+        if (draw) icon_put(icon_of(MEM32(big ? 0x6022A8 : 0x640CE0), frame[i], tiny ? 12 : big ? 18 : 14, tiny ? 13 : 21, big), x, tiny ? y + 1 : 5);
+        x += tiny ? 13 : big ? 19 : 15;
+        sprintf(t, "%d", n[i]);
+        for (const char* c = t; *c; c++, x += tiny ? 6 : 9) if (draw) {
+            if (tiny) { small_text(s->bits + (y + 5) * s->pitch + x + 1, s->pitch, (char[]){ *c, 0 }, 1, nearest(24, 20, 18)); small_text(s->bits + (y + 4) * s->pitch + x, s->pitch, (char[]){ *c, 0 }, 1, g_stroke); }
+            else icon_put(icon_of(MEM32(0x5F9174), *c - '0', 9, 10, 0), x, 11);
+        }
+        if (draw) g_good[i] = (Good){ 1, at, y, x - at, h };
+    }
+    return x - from;
+}
+/* The season's name. Gives its width. */
+static int season_name(int x, int draw) {
+    enum { FONT = 0x63F0D0, W = 200 };
+    static uint8_t strip[W * BAR_H];
     static Kept k;
+    uint32_t t = MEM32(0x484768) < 4 ? MEM32(0x603900 + 4 * MEM32(0x484768)) : 0;
+    char name[32];
+    if (!t || !MEM8(t)) return 0;
+    snprintf(name, sizeof name, "%s", (const char*)PTR(t));
+    if (name[0] >= 'a' && name[0] <= 'z') name[0] -= 32;
+    int w = text_w(FONT, name) + 8, low = w * LOW_W / BAR_W;
+    if (w > W) return 0;
+    if (!draw) return low;
+    Surface *s = g_draw.s, was = *s;
+    uint32_t gw = MEM32(G_WIDTH), clip[4];
+    memcpy(clip, PTR(G_CLIP), 16);
+    for (int y = 0; y < BAR_H; y++) for (int i = 0; i < W; i++) { int q = i % 124; strip[y * W + i] = g_bar[y * BAR_W + 393 + (q < 62 ? q : 123 - q)]; }
+    s->bits = strip; s->w = s->pitch = W; s->h = BAR_H;
+    MEM32(G_WIDTH) = W; MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = W; MEM32(G_CLIP + 12) = BAR_H;
+    text(FONT, name, 4, 28, 0);
+    s->bits = was.bits; s->w = was.w; s->h = was.h; s->pitch = was.pitch;
+    MEM32(G_WIDTH) = gw; memcpy(PTR(G_CLIP), clip, 16);
+    const uint8_t* q = kept(&k, (Pic){ strip, W, w, BAR_H }, low, LOW_H, low);
+    for (int y = 0; y < LOW_H; y++) memcpy(s->bits + y * s->pitch + x, q + y * low, (size_t)low);
+    return low;
+}
+static int g_lives[4];                                     /* people, at how many births stop, women, men: for the hint */
+void bb_bar_food(void) {
+    static Kept k, tools;
+    static int two;                                        /* rows: it takes some room to spare to go back to one */
     uint32_t me = MEM32(0x4844A8);
     g_esp += 4;
     if (!bb_up || !me) return;
-    int n[GOODS] = { 0 }, ale = 0, x = 12, eats = 0, food = 0, drink = 0, dying = 0;
-    uint8_t who = MEM8(0x4843F0);
+    int n[GOODS] = { 0 }, men = 0, eats = 0, food = 0, drink = 0, dying[2] = { 0 };
+    uint8_t who = MEM8(0x4843F0), there[GOODS] = { 1, 1, 1, 1, 1, 0, 1, 1, 0, 0 };
     for (uint32_t o = MEM32(0x554F98), i = 0; o && i < 5000; o = MEM32(o + 4), i++) {
         if (MEM8(o + 0xF7) != who) continue;
         uint8_t t = MEM8(o + 0xD4), kind = MEM8(0x6638C7 + 914 * t);
         int have = MEM32(o + 0x38) ? MEM16(MEM32(o + 0x38)) : 0;
-        if (t == 0x67 || t == 0x68) { n[G_PEOPLE]++; if (t == 0x67 && MEM8(o + 0xF4) == 2) n[G_WOMEN]++;
+        if (t == 0x67 || t == 0x68) { if (t == 0x67 && MEM8(o + 0xF4) == 2) n[G_WOMEN]++;
+            men += t == 0x67 && MEM8(o + 0xF4) == 1;
             if (t == 0x67 && !(MEM32(o + 0x9C) & 0x200000) && (int16_t)MEM16(o + 0xA0) > 0) {      /* fighters are never hungry */
-                int f = MEM8(o + 0x100), d = MEM8(o + 0x101), least = f < d ? f : d;
-                eats++; food += f; drink += d; n[G_FED] += least < 0x20; dying += least < 0x10;
+                int f = MEM8(o + 0x100), d = MEM8(o + 0x101);
+                eats++; food += f; drink += d;
+                n[G_HUNGER] += f < 0x20; n[G_THIRST] += d < 0x20; dying[0] += f < 0x10; dying[1] += d < 0x10;
             }
         }
+        else if (t == 111) there[G_EGG] = 1, n[G_EGG] += MEM8(o + 0xF2) == 0x5C;                 /* a chicken: with an egg to eat */
         else if (kind == 7) n[G_BREAD] += have;
         else if (kind == 0x12) n[G_MILK] += have;
         else if (kind == 1) n[G_WATER] += have;
-        else if (kind == 9) n[G_ALE] += have, ale = 1;
+        else if (kind == 9) n[G_ALE] += have, there[G_ALE] = 1;
     }
-    n[G_MEAT] = build_meat(who);
+    n[G_MEAT] = build_meat(who); there[G_MEAT] = n[G_MEAT] > 0;
     if (eats) food /= eats, drink /= eats;
-    g_fed[0] = food * 100 / 255; g_fed[1] = drink * 100 / 255; g_fed[2] = n[G_FED]; g_fed[3] = dying;
-    int beds = build_beds(who), house = 2, need = x, shown = 0, gap, room = ((int)MEM32(G_WIDTH) - 6 - 292) * BAR_W / LOW_W;      /* right of the buttons */
-    for (int i = 0; i < GOODS; i++) if (i != G_FED && (i == G_MEAT ? n[i] > 0 : i != G_ALE || ale)) {
-        need += i == G_PEOPLE ? 54 : i == G_WOMEN ? 30 : 24; shown++;
-        for (int v = n[i]; need += 13, v > 9; v /= 10) ;
-    }
-    int more = 13;                                         /* the homes: a stroke, the number, a house; as much of it as there is room for */
-    for (int v = beds; more += 13, v > 9; v /= 10) ;
-    if (room > 630) room = 630;
-    if (need + more + 34 + 3 * shown > room) house = need + more + 3 * shown <= room;
-    need += house ? more + (house > 1 ? 34 : 0) : 0;
-    int fed = FED_W;                                       /* and this, before the picture of a house */
-    for (int v = n[G_FED]; v; v /= 10) fed += 13;
-    if (!eats) fed = 0;
-    else if (need + fed + 3 * (shown + 1) <= room) need += fed, shown++;
-    else if (house > 1 && need - 34 + fed + 3 * (shown + 1) <= room) house = 1, need += fed - 34, shown++;
-    else fed = 0;
-    gap = (room - need) / shown;
-    if (gap > 12) gap = 12;
-    if (gap < 3) gap = 3;
+    else food = drink = 255;
+    g_fed[0][0] = food * 100 / 255; g_fed[0][1] = n[G_HUNGER]; g_fed[0][2] = dying[0];
+    g_fed[1][0] = drink * 100 / 255; g_fed[1][1] = n[G_THIRST]; g_fed[1][2] = dying[1];
+    n[G_PEOPLE] = MEM16(0x554FBC + 0xD00 * who + 0x14C);      /* as the game counts them for births */
+    int limit = build_limit(who), house = 2, end = (int)MEM32(G_WIDTH) - SEASON_W, left = TOOL_X + TOOL_W, room = end - left - 2 - (g_name_w = season_name(0, 0));      /* right of the buttons */
+    g_lives[0] = n[G_PEOPLE]; g_lives[1] = limit; g_lives[2] = n[G_WOMEN]; g_lives[3] = men;
     if (!draw_begin()) return;
     colors_now();
     g_stroke = nearest(226, 178, 80);
+    enum { GAP = 8 };
+    int thirst = row(0, 0, G_THIRST, n, there, drink, 0, 0), hunger = row(0, 0, G_HUNGER, n, there, food, 0, 0), one = thirst + GAP + hunger + GAP;
+    int least = people(n[G_PEOPLE], limit, n[G_WOMEN], 1, 0) + one;
+    static int was;
+    if (was != room) was = room, two = 0;
+    if (least > room) two = 1;
+    else if (least + 14 <= room) two = 0;
+    if (two) { int a = row(0, 0, G_THIRST, n, there, drink, 1, 0), b = row(0, 0, G_HUNGER, n, there, food, 1, 0); one = (a > b ? a : b) + GAP; }
+    while (house && people(n[G_PEOPLE], limit, n[G_WOMEN], house, 0) + one > room) house--;
     Surface* s = g_draw.s;
-    for (int y = 0; y < BAR_H; y++) for (int i = 0; i < BAR_W; i++) {
-        int q = i % 124;                                                     /* bare stone, there and back */
-        g_food[y * BAR_W + i] = g_bar[y * BAR_W + 393 + (q < 62 ? q : 123 - q)];
-    }
-    for (int i = 0; i < GOODS; i++) {
-        char t[12];
-        g_good_x[i] = x; g_good[i] = i == G_FED ? fed > 0 : i == G_MEAT ? n[i] > 0 : i != G_ALE || ale;
-        if (!g_good[i]) continue;
-        if (i == G_WOMEN) face_small(g_food + 6 * BAR_W + x, 28, 28, A_WOMAN);
-        if (i == G_PEOPLE) {                                 /* all of them: a family */
-            face_small(g_food + 6 * BAR_W + x, 28, 28, A_MAN);
-            face_small(g_food + 6 * BAR_W + x + 24, 28, 28, A_WOMAN);
-            face_small(g_food + 14 * BAR_W + x + 16, 20, 20, A_BOY);
-        }
-        s->bits = g_food; s->w = s->pitch = BAR_W; s->h = BAR_H;
-        MEM32(G_WIDTH) = BAR_W; MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = BAR_W; MEM32(G_CLIP + 12) = BAR_H;
-        if (i == G_MEAT) good_small(g_food, BAR_W, BAR_W, BAR_H, x - 4, 8, STEAK);
-        else if (i == G_FED) fed_small(g_food + x, food, drink);
-        else if (i > G_FED) picture(MEM32(0x640CE0), x, 6, frame[i]);
-        x += i == G_PEOPLE ? 54 : i == G_WOMEN ? 30 : i == G_FED ? FED_W : 24;
-        if (i == G_FED && !n[i]) { x += gap; continue; }
-        sprintf(t, "%d", n[i]);
-        for (const char* c = t; *c; c++, x += 13) {
-            static uint8_t was[BAR_W * BAR_H];
-            if (i == G_FED) memcpy(was, g_food, sizeof was);
-            picture(MEM32(0x5F9174), x, 14, *c - '0');
-            if (i == G_FED) for (int q = 0; q < BAR_W * BAR_H; q++) if (was[q] != g_food[q]) {      /* in red: these go hungry */
-                uint32_t v = g_lut[g_food[q]];
-                int light = (int)((v >> 16 & 255) + (v >> 8 & 255)) / 2;
-                g_food[q] = nearest(light + 30 > 255 ? 255 : light + 30, light / 4, light / 5);
-            }
-        }
-        if (i == G_PEOPLE && house) {
-            for (int v = 0; v < 14; v++) for (int u = 0; u < 3; u++) g_food[(27 - v) * BAR_W + x + 1 + v / 2 + u] = g_stroke;
-            x += 13;
-            sprintf(t, "%d", beds);
-            for (const char* c = t; *c; c++, x += 13) picture(MEM32(0x5F9174), x, 14, *c - '0');
-            if (house > 1) { house_small(g_food + 6 * BAR_W + x + 4); x += 34; }
-        }
-        x += gap;
-    }
-    g_good_x[GOODS] = x;
+    int w = people(n[G_PEOPLE], limit, n[G_WOMEN], house, 1), x = end - one - w;
     draw_end();
-    if (x > BAR_W) x = BAR_W;
-    if (x < 190) x = 190;                                                    /* over all of the buttons' places */
-    int cols = x * LOW_W / BAR_W, at = (int)MEM32(G_WIDTH) - 6 - cols;
-    const uint8_t* q = kept(&k, (Pic){ g_food, BAR_W, BAR_W, BAR_H }, LOW_W, LOW_H, cols);
-    for (int y = 0; y < LOW_H; y++) memcpy(s->bits + y * s->pitch + at, q + y * LOW_W, (size_t)cols);
-    for (int i = 0; i <= GOODS; i++) g_good_x[i] = at + g_good_x[i] * LOW_W / BAR_W;
+    left += g_name_w;
+    if (x < left) w -= left - x, x = left;
+    if (w < 0) w = 0;
+    g_name_x = ((int)MEM32(G_WIDTH) - g_name_w) / 2;
+    if (g_name_x > x - g_name_w) g_name_x = x - g_name_w;
+    if (g_name_x < left - g_name_w) g_name_x = left - g_name_w;
+    if (!draw_begin()) return;
+    stone(TOOL_X, 0, (int)MEM32(G_WIDTH) - TOOL_X, LOW_H);
+    season_name(g_name_x, 1);
+    const uint8_t* b = kept(&tools, (Pic){ g_bar + TOOLS_Y * BAR_W + TOOLS_X, BAR_W, TOOLS_W, TOOLS_H }, TOOL_W, TOOL_H, TOOL_W);
+    for (int y = 0; y < TOOL_H; y++) memcpy(s->bits + (TOOL_Y + y) * s->pitch + TOOL_X, b + y * TOOL_W, TOOL_W);
+    const uint8_t* q = kept(&k, (Pic){ g_food, BAR_W, BAR_W, BAR_H }, LOW_W, LOW_H, w > LOW_W ? LOW_W : w);
+    for (int y = 0; y < LOW_H; y++) memcpy(s->bits + y * s->pitch + x, q + y * LOW_W, (size_t)w);
+    for (int i = G_PEOPLE; i <= G_WOMEN; i++) g_good[i].on = 1, g_good[i].y = 0, g_good[i].h = LOW_H;
+    g_good[G_PEOPLE].x = x; g_good[G_WOMEN].x = x + g_good[G_PEOPLE].w;
+    x += w;
+    if (two) { row(x, 0, G_THIRST, n, there, drink, 1, 1); row(x, 15, G_HUNGER, n, there, food, 1, 1); }
+    else { row(x, 0, G_THIRST, n, there, drink, 0, 1); row(x + thirst + GAP, 0, G_HUNGER, n, there, food, 0, 1); }
+    draw_end();
 }
+/* The season's sign, on a stone in the bar's corner that hangs a little under it. */
+void bb_season(void) {
+    if (!bb_up || !draw_begin()) { sub_0042FD90(); return; }
+    Surface* s = g_draw.s;
+    int x0 = (int)MEM32(G_WIDTH) - SEASON_W;
+    colors_now();
+    stone(x0, 0, SEASON_W, SEASON_H);
+    uint8_t dark = nearest(28, 28, 36), light = nearest(150, 148, 172);
+    for (int y = 0; y < SEASON_H; y++) for (int x = 0; x < SEASON_W; x++) {
+        int low = SEASON_H - 1 - y;
+        if (x + low < 4) { if (y >= LOW_H && x + low < 3) continue; s->bits[y * s->pitch + x0 + x] = dark; continue; }
+        if (!x || !low) s->bits[y * s->pitch + x0 + x] = dark;
+        else if (x == 1 || low == 1) s->bits[y * s->pitch + x0 + x] = light;
+    }
+    icon_put(icon_of(MEM32(0x5E477C), (int)ARG(2), 34, 34, 0), x0 + 4, 2);
+    draw_end();
+    RET(0, 4);
+}
+static int g_below;                                        /* the hint is of a number in the bar: under it, not over it */
+uint32_t bb_hint_y(uint32_t y) { int below = g_below; g_below = 0; return below ? LOW_H + 16 : y; }
 void bb_bar_hint(void) {
-    static const uint32_t name[GOODS] = { 0, 0, 0, 0x603858, 0x60385C, 0x603854, 0, 0 };
+    static const uint32_t name[GOODS] = { [G_BREAD] = 0x603858, [G_MILK] = 0x60385C, [G_WATER] = 0x603854 };
+    static const char* const ours[GOODS] = { "", "women who can have children", "", "water", "milk", "ale", "", "bread", "eggs ready", "meat" };
+    enum { ROOM = 34 };                                    /* the hint's, with the 0 at its end */
     int x = (int)ARG(0), y = (int)ARG(1);
-    if (bb_up && y < LOW_H) for (int i = 0; i < GOODS; i++) if (g_good[i] && x >= g_good_x[i] && x < g_good_x[i + 1]) {
-        if (i == G_FED) {
-            enum { ROOM = 34 };                              /* the hint's, with the 0 at its end */
-            int k = snprintf((char*)PTR(ARG(2)), ROOM, "food %d%%, drink %d%%", g_fed[0], g_fed[1]);
-            if (g_fed[2]) snprintf((char*)PTR(ARG(2)) + k, (size_t)(ROOM - k), g_fed[3] ? ", %d starving" : ", %d hungry", g_fed[3] ? g_fed[3] : g_fed[2]);
-            RET(1, 3);
-            return;
+    char* to = (char*)PTR(ARG(2));
+    g_below = 0;
+    if (bb_up && y < LOW_H && (x >= (int)MEM32(G_WIDTH) - SEASON_W || (x >= g_name_x && x < g_name_x + g_name_w)) && MEM32(0x484768) < 4) {
+        uint32_t t = MEM32(0x603900 + 4 * MEM32(0x484768));
+        snprintf(to, ROOM, "%s", t ? (const char*)PTR(t) : "");
+        RET(1, 3);
+        return;
+    }
+    if (bb_up && y < LOW_H) for (int i = 0; i < GOODS; i++) if (g_good[i].on && x >= g_good[i].x && x < g_good[i].x + g_good[i].w && y >= g_good[i].y && y < g_good[i].y + g_good[i].h) {
+        g_below = 1;
+        if (i == G_THIRST || i == G_HUNGER) {
+            const int* f = g_fed[i == G_THIRST];
+            int k = snprintf(to, ROOM, i == G_THIRST ? "drink %d%%" : "food %d%%", f[0]);
+            if (f[1]) snprintf(to + k, (size_t)(ROOM - k), f[2] ? i == G_THIRST ? ", %d dying of thirst" : ", %d starving" : i == G_THIRST ? ", %d thirsty" : ", %d hungry", f[2] ? f[2] : f[1]);
         }
-        strcpy((char*)PTR(ARG(2)), name[i] && MEM32(name[i]) ? (const char*)PTR(MEM32(name[i])) : i == G_PEOPLE ? "villagers and housing" : i == G_WOMEN ? "women who can have children" : i == G_MEAT ? "meat" : "ale");
+        else if (i == G_PEOPLE) {
+            int left = g_lives[1] - g_lives[0], c = light(g_lives[0], g_lives[1]);
+            if (c == FULL) snprintf(to, ROOM, "births stopped: build a hut");
+            else if (c == NEARLY) snprintf(to, ROOM, "build a hut soon: room for %d", left);
+            else if (!g_lives[2]) snprintf(to, ROOM, "enough huts, but no women");
+            else if (!g_lives[3]) snprintf(to, ROOM, "enough huts, but no men");
+            else if (g_lives[2] >= 3 * g_lives[3]) snprintf(to, ROOM, "enough huts, but only %d m%cn", g_lives[3], g_lives[3] == 1 ? 'a' : 'e');
+            else snprintf(to, ROOM, "enough huts: room for %d", left);
+        }
+        else snprintf(to, ROOM, "%s", name[i] && MEM32(name[i]) ? (const char*)PTR(MEM32(name[i])) : ours[i]);
         RET(1, 3);
         return;
     }
     bb_bar_at(g_esp + 4);
     sub_0041A0B0();
 }
+/* ---- the game's messages ----
+ * Its list of short ones (0x662C98, a ring of eight), which it had in the lower
+ * left corner; and the news, which slid in from below on a dark strip (0x5ECF38)
+ * and were easily missed: the royal advisor brings them now. */
+const char* g_test_line;                                   /* --say, alone: news, or with a # before it one of the list, to test */
+uint32_t bb_box_y(void) {                                  /* where it comes to a stop: its height and 20 above this */
+    return (uint32_t)((int)MEM32(PANEL + 16) - ADV_H + (int)MEM32(0x5ECF38 + 0x2C) + 20);
+}
+/* The royal advisor, who tells the news: a face of the game's, that no villager
+ * of ours has here, with our own cap, beard and ermine over it (advisor.h). */
+static void advisor(int x, int y, int low) {               /* nothing of him from line low on */
+    enum { P = 102, FACE_OF = 15 };
+    static uint8_t a[P * P], b[P * P];
+    Surface *s = g_draw.s, was = *s;
+    uint32_t gw = MEM32(G_WIDTH), clip[4];
+    uint8_t color[128] = { 0 };
+    memcpy(clip, PTR(G_CLIP), 16);
+    s->w = s->pitch = s->h = P;
+    MEM32(G_WIDTH) = P; MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = MEM32(G_CLIP + 12) = P;
+    memset(a, 1, sizeof a); memset(b, 2, sizeof b);
+    s->bits = a; picture(MEM32(0x663500), 0, 0, FACE_OF);
+    s->bits = b; picture(MEM32(0x663500), 0, 0, FACE_OF);
+    s->bits = was.bits; s->w = was.w; s->h = was.h; s->pitch = was.pitch;
+    MEM32(G_WIDTH) = gw; memcpy(PTR(G_CLIP), clip, 16);
+    for (int i = 0; k_adv_letters[i]; i++) color[(int)k_adv_letters[i]] = nearest((int)(k_adv_color[i] >> 16), (int)(k_adv_color[i] >> 8 & 255), (int)(k_adv_color[i] & 255));
+    for (int v = 0; v < ADV_H && y + v < low; v++) for (int u = 0; u < ADV_W; u++) {
+        int q = (v - ADV_UP) * P + u;
+        uint8_t* to = s->bits + (y + v) * s->pitch + x + u;
+        if (k_adv[v][u] != ' ') *to = color[(int)k_adv[v][u]];
+        else if (v >= ADV_UP && a[q] == b[q]) *to = a[q];
+    }
+}
+/* A line of the game's letters, dark as on paper. */
+static void ink(const char* t, int x, int y, int low) {
+    enum { FONT = 0x63F0D0, W = 480, H = 34, BASE = 22 };
+    static uint8_t a[W * H], b[W * H];
+    Surface *s = g_draw.s, was = *s;
+    uint32_t gw = MEM32(G_WIDTH), clip[4];
+    int most = 1, lum[256];
+    uint8_t shade[5];
+    memcpy(clip, PTR(G_CLIP), 16);
+    s->w = s->pitch = W; s->h = H;
+    MEM32(G_WIDTH) = W; MEM32(G_CLIP) = MEM32(G_CLIP + 4) = 0; MEM32(G_CLIP + 8) = W; MEM32(G_CLIP + 12) = H;
+    memset(a, 1, sizeof a); memset(b, 2, sizeof b);
+    s->bits = a; text(FONT, t, 2, BASE, 0);
+    s->bits = b; text(FONT, t, 2, BASE, 0);
+    s->bits = was.bits; s->w = was.w; s->h = was.h; s->pitch = was.pitch;
+    MEM32(G_WIDTH) = gw; memcpy(PTR(G_CLIP), clip, 16);
+    for (int i = 0; i < 256; i++) lum[i] = (int)((g_lut[i] >> 16 & 255) * 2 + (g_lut[i] >> 8 & 255) * 5 + (g_lut[i] & 255));
+    for (int i = 0; i < W * H; i++) if (a[i] == b[i] && lum[a[i]] > most) most = lum[a[i]];
+    for (int i = 0; i < 5; i++) shade[i] = nearest(255 - i * 53, 248 - i * 57, 226 - i * 54);
+    for (int v = 0; v < H && y + v < low; v++) for (int u = 0; u < W; u++) {
+        int i = v * W + u, k = a[i] == b[i] ? (lum[a[i]] * 9 / most - 2) : 0;
+        if (k > 0 && x + u < (int)MEM32(G_WIDTH) && y + v >= 0) s->bits[(y + v) * s->pitch + x + u] = shade[k > 4 ? 4 : k];
+    }
+}
+void bb_news(void) {
+    enum { NEWS = 0x5ECF38, FONT = 0x63F0D0, X = 4, STEP = 23, LINES = 5, PAD = 13 };
+    if (!MEM32(NEWS)) { RET(0, 0); return; }
+    if (!bb_up || MEM32(G_MODE) != 2) { sub_0041E440(); return; }
+    int low = (int)MEM32(PANEL + 16), from = low + 20, stop = low - ADV_H, at = (int)MEM32(NEWS + 0x18);
+    int down = at <= stop ? 0 : at >= from ? ADV_H : (at - stop) * ADV_H / (from - stop);
+    int left = X + ADV_W + 12, room = (int)MEM32(G_WIDTH) - left - (MEM32(FACE + 0x20) ? 116 : 8);
+    if (room > 440) room = 440;
+    char all[512], *line[LINES];
+    int n = 0, wide = 0;
+    snprintf(all, sizeof all, "%s", (const char*)PTR(MEM32(NEWS) + 1));
+    for (char* p = all; n < LINES;) {                      /* as many words to a line as there is room for */
+        while (*p == ' ') p++;
+        if (!*p) break;
+        char* cut = NULL;
+        line[n++] = p;
+        for (char* q = p;; q++) if (*q == ' ' || !*q) {
+            char c = *q;
+            *q = 0;
+            int w = text_w(FONT, p);
+            *q = c;
+            if (w > room - 2 * PAD && cut) break;
+            cut = q;
+            if (!c) break;
+        }
+        p = cut + (*cut != 0);
+        *cut = 0;
+        int w = text_w(FONT, line[n - 1]);
+        if (w > wide) wide = w;
+    }
+    if (wide > room - 2 * PAD) wide = room - 2 * PAD;
+    int w = wide + 2 * PAD, h = n * STEP + 14, y1 = low - 44, y0 = y1 - h, top = low - ADV_H < y0 ? low - ADV_H : y0;
+    under_keep(0, X, top, left + w + 2, low);
+    if (!draw_begin()) { RET(0, 0); return; }
+    Surface* s = g_draw.s;
+    colors_now();
+    advisor(X, low - ADV_H + down, low);
+    if (n && down < ADV_H / 6) {                           /* he speaks once he is there */
+        uint8_t paper = nearest(255, 248, 226), edge = nearest(44, 24, 14), dim = nearest(214, 196, 160);
+        for (int y = y0; y < y1 && y < low; y++) for (int x = left - 14; x < left + w; x++) {
+            enum { R = 11 };
+            int u = x - left, v = y - y0, e;               /* how far from the rim, in quarters */
+            int cx = u < R ? R - u : u >= w - R ? u - (w - R - 1) : 0, cy = v < R ? R - v : v >= h - R ? v - (h - R - 1) : 0;
+            if (cx && cy) { int d = cx * cx + cy * cy; e = d > R * R ? -1 : d > (R - 2) * (R - 2) ? 0 : d > (R - 4) * (R - 4) ? 1 : 2; }
+            else { int k = min(min(u, w - 1 - u), min(v, h - 1 - v)); e = k < 0 ? -1 : k < 2 ? 0 : k < 4 ? 1 : 2; }
+            int t = y1 - 10 - y;                           /* the tail, to his mouth */
+            if (u < 4 && t >= 0 && t <= 14) {
+                int tip = -14 + t;
+                if (u >= tip && u < 4) { int k = min(u - tip, t); if (u >= 0 || k >= 0) e = k < 2 && u < 2 ? 0 : 2; }
+            }
+            if (e >= 0 && y >= 0) s->bits[y * s->pitch + x] = e == 0 ? edge : e == 1 && (v > h - 5 || u > w - 5) ? dim : paper;
+        }
+        for (int i = 0; i < n; i++) ink(line[i], left + PAD - 2, y0 + 7 + i * STEP - 2, low);
+    }
+    draw_end();
+    RET(0, 0);
+}
+void bb_lines(void) {
+    enum { FONT = 0x5CF3F0, LIST = 0x662C98, STEP = 14 };
+    if (MEM32(G_MODE) != 2) { sub_0041DED0(); return; }
+    int n = 0, wide = 0, first = (int)MEM32(LIST + 0x820) & 7, w = (int)MEM32(G_WIDTH);
+    for (int i = first; i != ((int)MEM32(LIST + 0x824) & 7) && n < 8; i = (i + 1) & 7) n++;
+    int top = (int)MEM32(G_HEIGHT) * 2 / 5 - n * STEP / 2;
+    for (int i = 0; i < n; i++) { int tw = text_w(FONT, (const char*)PTR(LIST + 0x104 * (uint32_t)((first + i) & 7))); if (tw > wide) wide = tw; }
+    if (n) under_keep(1, (w - wide) / 2 - 8, top - 20, (w + wide) / 2 + 8, top + n * STEP + 10);
+    for (int i = 0; i < n; i++) {
+        uint32_t t = LIST + 0x104 * (uint32_t)((first + i) & 7), a[4] = { t, (uint32_t)w / 2, (uint32_t)(top + i * STEP), 1 };
+        guest(sub_00430560, FONT, 4, a);
+    }
+    RET(0, 0);
+}
 /* A click's or a hint's x and y, as on the game's own bar. */
 void bb_bar_at(uint32_t args) {
     int x = (int)MEM32(args), y = (int)MEM32(args + 4);
     if (!bb_up) return;
-    if (x >= LOW_CUT) x = LOW_CUT - 20;                                        /* bare stone */
+    if (y < LOW_H && x >= TOOL_X) {                                            /* the buttons, and bare stone */
+        int on = x < TOOL_X + TOOL_W && y >= TOOL_Y && y < TOOL_Y + TOOL_H;
+        MEM32(args) = on ? (uint32_t)(TOOLS_X + ((x - TOOL_X) * TOOLS_W + TOOLS_W / 2) / TOOL_W) : (LOW_CUT - 20) * BAR_W / LOW_W;
+        MEM32(args + 4) = on ? (uint32_t)(TOOLS_Y + ((y - TOOL_Y) * TOOLS_H + TOOLS_H / 2) / TOOL_H) : (uint32_t)((y * BAR_H + BAR_H / 2) / LOW_H);
+        return;
+    }
+    if (x >= LOW_CUT) x = LOW_CUT - 20;
     MEM32(args) = (uint32_t)((x * BAR_W + BAR_W / 2) / LOW_W);
     MEM32(args + 4) = y < LOW_H ? (uint32_t)((y * BAR_H + BAR_H / 2) / LOW_H) : (uint32_t)y + bb_up;
 }
@@ -1270,7 +1670,19 @@ static void panel_out(void) {
         MEM8(MEM32(0x553F90) + 314 * MEM32(me + 0x452) + 0xF4) = 9;
         for (uint32_t i = 0; i < 7; i++) MEM8(me + 0x9E0 + i) = 1;
     }
+    int size = g_page.on ? 0 : g_opt.tiles;
+    if (size != g_tile) {
+        MEM32(PANEL + 8) = (uint32_t)(panel_scroll() * k_tile[size].w / SMALL);
+        g_tile = size; MEM8(0x4847BC) = 2;
+    }
     MEM32(PANEL) = 1;
+    ui_advise();
+    if (g_test_line && *g_test_line == '#') { net_line(g_test_line + 1); g_test_line = NULL; }
+    if (g_test_line) {
+        uint32_t a[2] = { 0x6033D8, 1 };
+        strcpy((char*)PTR(a[0]), g_test_line); g_test_line = NULL;
+        guest(sub_0041E310, 0x5ECF38, 2, a);
+    }
     MEM32(PANEL + 4) = MEM32(PANEL + 16) = MEM32(G_HEIGHT) - SMALL_H;
     int most = panel_n() * SMALL - (int)MEM32(G_WIDTH);
     if (panel_scroll() > most) MEM32(PANEL + 8) = (uint32_t)(most > 0 ? most : 0);
@@ -1283,6 +1695,7 @@ static void panel_out(void) {
 void bb_map_pass(void) {
     Surface *s[2] = { g_primary, g_primary ? g_primary->back : NULL }, was[2];
     uint32_t w = MEM32(G_WIDTH), h = MEM32(G_HEIGHT);
+    under_back();
     if (g_z == 1 || !s[1] || s[1]->bpp != 8) { sub_0040B9E0(); return; }
     for (int i = 0; i < 2; i++) {
         was[i] = *s[i];
@@ -1914,7 +2327,7 @@ static IDirectDrawVtbl g_dd_vt = {
 
 
 void dd_refresh(void) {
-    g_big[0].on = g_big[1].on = 0; g_redraw = 1;
+    g_big[0].on = g_big[1].on = 0; g_redraw = 1; for (int i = 0; i < 4; i++) g_under[i / 2][i % 2].bits = NULL;
     memcpy(hs->dd_vt, &g_dd_vt, sizeof g_dd_vt);
     memcpy(hs->surf_vt, &g_surf_vt, sizeof g_surf_vt);
     memcpy(hs->pal_vt, &g_pal_vt, sizeof g_pal_vt);

@@ -21,7 +21,7 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen/recomp_dispatch.c")
 endif()
 include(${PCRECOMP}/cmake/pcrecomp_present.cmake)
 include(${PCRECOMP}/cmake/pcrecomp_gen.cmake)
-set(HOST src/runtime/host.c src/runtime/mem.c src/runtime/files.c src/runtime/ddraw.c src/runtime/path.c src/runtime/sound.c src/runtime/state.c src/runtime/net.c src/runtime/netui.c src/runtime/ui.c src/runtime/quick.c src/runtime/build.c src/runtime/battle.c src/runtime/disc.c src/runtime/who.c src/runtime/options.c src/runtime/easy.c src/runtime/ach.c)
+set(HOST src/runtime/host.c src/runtime/mem.c src/runtime/files.c src/runtime/ddraw.c src/runtime/path.c src/runtime/sound.c src/runtime/state.c src/runtime/net.c src/runtime/netui.c src/runtime/ui.c src/runtime/quick.c src/runtime/build.c src/runtime/battle.c src/runtime/disc.c src/runtime/who.c src/runtime/options.c src/runtime/easy.c src/runtime/squad.c src/runtime/ach.c)
 set(N32 ${PCRECOMP}/runtime/native32)
 set(CMAKE_NINJA_CMCLDEPS_RC OFF)   # its wrapper breaks rc.exe here
 configure_file(src/runtime/version.rc.in version.rc @ONLY)

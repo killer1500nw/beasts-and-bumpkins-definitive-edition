@@ -493,7 +493,7 @@ void bb_net_step(void) {
     uint32_t count = MEM32(STEPS);
     world_in(); sub_0040CD60();
     if (net_live && MEM32(STEPS) != count) g_new_world = 1;      /* some maps bring their own count, a higher one */
-    if (!net_live || !g_new_world) battle_step();
+    if (!net_live || !g_new_world) { battle_step(); squad_step(); }
     world_out();
     g_step_left = MEM32(STEPS); g_step_known = 1;
     if (!g_in_world) battle_show();
@@ -767,7 +767,6 @@ static void villages(void) {
 }
 /* What the picture shows of "the local player" while the world moves, when that
  * is whoever's turn it is: this PC's player. */
-uint32_t bb_lines_up(void) { return MEM32(G_MODE) == 2 ? 58 : 0; }      /* the game's messages go above the small build panel */
 uint32_t bb_me(void) { return net_live ? net_me : MEM8(LOCAL); }
 uint32_t bb_my_block(void) { return net_live ? BLOCK(net_me) : MEM32(UIBLOCK); }
 uint32_t bb_team(uint32_t p) { return battle_on() ? battle_team(p) : net_live && p < 5 && g_person[p] ? g_village[0] : p; }

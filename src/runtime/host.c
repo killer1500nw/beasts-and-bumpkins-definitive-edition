@@ -202,6 +202,7 @@ static void opt_save(void) {
     present_ini_set_int("game", "cheats", g_opt.cheats);
     present_ini_set_int("game", "easy_story", g_opt.easy);
     present_ini_set_int("game", "map_width", g_opt.width);
+    present_ini_set_int("game", "toolbar_size", g_opt.tiles);
     present_ini_set_int("game", "right_click_acts", g_opt.mouse);
     present_ini_set_int("game", "group_tabs", g_opt.groups);
     present_ini_set_int("game", "whole_small_map", g_opt.land);
@@ -218,6 +219,7 @@ static void opt_load(void) {
     g_opt.cheats = present_ini_int("game", "cheats", 0) != 0;
     g_opt.easy = present_ini_int("game", "easy_story", 0) != 0;
     g_opt.width = clampi(present_ini_int("game", "map_width", BB_WIDTH), 640, 1120);
+    g_opt.tiles = clampi(present_ini_int("game", "toolbar_size", 0), 0, 2);
     g_opt.mouse = present_ini_int("game", "right_click_acts", 1) != 0;
     g_opt.groups = present_ini_int("game", "group_tabs", 1) != 0;
     g_opt.land = present_ini_int("game", "whole_small_map", 1) != 0;
@@ -290,8 +292,9 @@ static void start_mission(int n) {
     MEM32(0x5E5CC8) = 1;
 }
 
-enum { M_MISSION = 300, M_SAVE = 100, M_LOAD = 120, M_SPEED = 140, M_MUSIC = 160, M_SFX = 180, M_LANG = 200, M_WIDTH = 210, M_BACK = 220, M_CONFINE, M_CHEATS, M_INTRO, M_MOUSE, M_GROUPS, M_QUIT, M_NHOST = 230, M_NJOIN, M_NCHAT, M_NLEAVE, M_NADDR, M_NOUT, M_NDROP = 240 };
+enum { M_MISSION = 300, M_SAVE = 100, M_LOAD = 120, M_SPEED = 140, M_MUSIC = 160, M_SFX = 180, M_LANG = 200, M_WIDTH = 210, M_BACK = 220, M_CONFINE, M_CHEATS, M_INTRO, M_MOUSE, M_GROUPS, M_QUIT, M_NHOST = 230, M_NJOIN, M_NCHAT, M_NLEAVE, M_NADDR, M_NOUT, M_NDROP = 240, M_TILES = 250 };
 static const int k_vol[] = { 0, 20, 40, 60, 80, 100 };
+static const char* const k_tiles[] = { "Normal", "Big", "Biggest" };
 static const int k_width[] = { 640, 768, 856, 1120 };
 static const char* k_shape[] = { "4:3, as in 1997", "16:10", "16:9", "21:9" };
 static const char* k_lang[] = { "English", "German", "French", "Italian", "Spanish" };
@@ -331,6 +334,8 @@ static void title_menu(void* mv) {
     }
     s = sub(m, "Widescreen map");
     for (int i = 0; i < N(k_width); i++) AppendMenuA(s, MF_STRING | (g_opt.width == k_width[i] ? MF_CHECKED : 0), M_WIDTH + i, k_shape[i]);
+    s = sub(m, "Bottom toolbar");
+    for (int i = 0; i < N(k_tiles); i++) AppendMenuA(s, MF_STRING | (g_opt.tiles == i ? MF_CHECKED : 0), M_TILES + i, k_tiles[i]);
     s = sub(m, "Game speed");
     for (int i = 0; i < N(k_speed); i++) { sprintf(t, "%d%%", k_speed[i]); AppendMenuA(s, MF_STRING | (g_opt.speed == k_speed[i] ? MF_CHECKED : 0), M_SPEED + i, t); }
     s = sub(m, "Music volume");
@@ -382,6 +387,7 @@ static void title_command(int id) {
     else if (id >= M_MUSIC && id < M_MUSIC + N(k_vol)) g_opt.music = k_vol[id - M_MUSIC];
     else if (id >= M_SFX && id < M_SFX + N(k_vol)) g_opt.sfx = k_vol[id - M_SFX];
     else if (id >= M_WIDTH && id < M_WIDTH + N(k_width)) g_opt.width = k_width[id - M_WIDTH];
+    else if (id >= M_TILES && id < M_TILES + N(k_tiles)) g_opt.tiles = id - M_TILES;
     else if (id >= M_LANG && id < M_LANG + N(k_lang)) g_opt.language = id - M_LANG;
     else if (id == M_BACK) g_opt.background ^= 1;
     else if (id == M_CONFINE) g_opt.confine ^= 1;
@@ -573,7 +579,7 @@ static void wasd_key(const MSG* m) {
     if (m->lParam & (1 << 24)) return;
     for (int i = 0; i < 4; i++) {
         if ((m->lParam >> 16 & 0xFF) != place[i]) continue;
-        if (down && !(g_wasd & 1u << i) && !(m->lParam & (1 << 30)) && wasd_ok() && GetKeyState(VK_CONTROL) >= 0) {
+        if (down && !(g_wasd & 1u << i) && !(m->lParam & (1 << 30)) && wasd_ok() && GetKeyState(VK_CONTROL) >= 0 && !MEM32(0x484738)) {
             g_wasd |= 1u << i;
             MEM32(k_scroll[i]) = 1;
         } else if (!down && g_wasd & 1u << i) {
@@ -728,7 +734,7 @@ static DWORD WINAPI script(LPVOID unused) {
             memset(&g_test_pad, 0, sizeof g_test_pad);
         }
         else if (k == E_MISSION) start_mission(g_ev[i].x);
-        else if (k == E_SAY) net_chat(g_ev[i].path);
+        else if (k == E_SAY) { extern const char* g_test_line; if (net_on) net_chat(g_ev[i].path); else g_test_line = g_ev[i].path; }
         else if (k == E_DROP) net_drop(g_ev[i].x);
         else if (k == E_BRING) { ach_casual("debug"); ach_bring(g_ev[i].x); }
         else if (k == E_FELL) { ach_casual("debug"); quick_fell(g_ev[i].x); }
@@ -883,6 +889,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--states") && v) states = argv[++i];
         else if (!strcmp(a, "--wav") && v) wav = argv[++i];
         else if (!strcmp(a, "--speed") && v) g_opt.speed = clampi(atoi(argv[++i]), 25, 6400);
+        else if (!strcmp(a, "--toolbar") && v) g_opt.tiles = clampi(atoi(argv[++i]), 0, 2);
         else if (!strcmp(a, "--width") && v) g_opt.width = clampi(atoi(argv[++i]), 640, 1120);
         else if (!strcmp(a, "--pace")) g_pace = g_opt.background = 1;
         else if (!strcmp(a, "--check-paths")) g_check_paths = 1;
@@ -901,6 +908,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--wizard")) g_test_wizard = 1;
         else if (!strcmp(a, "--quick") && v) g_quick_seed = atoi(argv[++i]);
         else if (!strcmp(a, "--build") && v) g_test_build = argv[++i];
+        else if (!strcmp(a, "--plague") && v) { extern int g_test_plague; g_test_plague = clampi(atoi(argv[++i]), 1, 100000); }
         else if (!strcmp(a, "--tiles") && v) g_test_tiles = clampi(atoi(argv[++i]), 0, 64);
         else if (!strcmp(a, "--watchdog") && v) g_watchdog_s = strtoul(argv[++i], NULL, 0);
         else if (!strcmp(a, "--skip-intro")) g_opt.skip_intro = 1;

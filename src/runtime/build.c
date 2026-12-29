@@ -167,7 +167,13 @@ static uint32_t add(uint32_t block, uint32_t n, uint8_t t) {
 void build_list(uint32_t block) {
     uint32_t n = MEM8(block + 0x2BE);
     if (MEM8(0x4843E8) || MEM32(block + 0x44) != 1 || !n || n > 60) return;
-    n = add(block, n, FIRE);
+    if (quick_on() || battle_on()) n = add(block, n, FIRE);
+    else for (uint32_t i = 0; i < n; i++) if (MEM8(block + 0x27E + i) == FIRE) {      /* not in the story's missions; a save from before has it */
+        memmove(PTR(block + 0x27E + i), PTR(block + 0x27F + i), n - i - 1);
+        MEM8(block + 0x2BE) = (uint8_t)--n;
+        MEM8(block + 0x27E + n) = 0;
+        break;
+    }
     /* For battles whose setup says so, and when the rest is unlocked; weapons are not simple. */
     if (cut_on() && !quick_all(block)) return;
     for (int i = 0; i < CUTS; i++) if (cut_on() > (i >= ALL) && (i < SIMPLE || i >= ALL || battle_set()->build != B_SIMPLE)) n = add(block, n, k_cut[i].t);
@@ -526,6 +532,7 @@ static void test_step(uint32_t ticks) {
             fprintf(stderr, "[test] %x to %x\n", who, house);
             continue;
         }
+        if (t == 7008) { squad_test(x, y); continue; }
         if (t == 7002) {
             uint32_t who = 0, beast = 0;
             for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) { if (!who && butcher(0, o) && MEM8(o + 0xF4) == (uint32_t)y) who = o; if (!beast && target(0, o) && MEM8(o + 0xD4) == (uint32_t)x && MEM8(o + 0xD8) > 50 && MEM8(o + 0xD8) < 75 && MEM8(o + 0xD9) > 115) beast = o; }
@@ -590,7 +597,7 @@ void build_step(uint32_t ticks) {
         next = MEM32(o + 4);
         if (t == 103 && !gone(o)) {
             if (TRIED(o) == SHELTERED) sheltered(o, k);
-            else if (PREY(o) && MEM8(o + 0xF4) != 17) hunt(o, k);
+            else if (PREY(o) && MEM8(o + 0xF4) != 17 && !(MEM32(o + 0x9C) & 0x200000)) hunt(o, k);      /* a soldier has his post there (squad.c) */
             if (k % 256 == 0) lodgers(o);
             if (k % 64 == 0 && MEM8(o + 0xF7) < 4 && (int16_t)MEM16(o + 0xA0) > 0) dinner(o);
         }
@@ -791,6 +798,7 @@ void bb_manner(void) {                    /* a button beside the face */
             next = MEM32(o + 4);
             if (MEM8(o + 0xD4) == COW && MEM8(o + 0xF2) == LED && MEM32(o + 0x14) == who) cow_free(o, who);
         }
+    if ((ARG(0) & 0xFF) == 2 && ((ARG(1) & 0xFF) == STAND || !ARG(1))) squad_stand(who);
     g_ecx = who;
     sub_00453BA0();
 }
@@ -982,6 +990,66 @@ int bb_there(uint32_t o) {
         : x != tx || y != ty) return 0;
     return 1;
 }
+/* ---- old soldiers ----
+ * Fighters do not age. Trained in the very days in which a man turns old he became
+ * an old man all the same, but still counted as a fighter: he never aged, never was
+ * hungry and lived for ever. Now he stays a soldier; and who is one of those already,
+ * from an old save, is an old man like any other. (0x443389, each time somebody ages) */
+uint32_t bb_aged(uint32_t o) {                             /* his marks */
+    enum { FIGHTER = 0x200000, OLD_MAN = 11, OLD_WOMAN = 12, OLD = 0x58 };
+    uint8_t k = MEM8(o + 0xF4);
+    if ((MEM32(o + 0x9C) & FIGHTER) && MEM8(o + 0xCE) >= OLD) {
+        if (k == OLD_MAN || k == OLD_WOMAN) MEM32(o + 0x9C) &= ~(uint32_t)FIGHTER;      /* not mission 26's young witch */
+        else MEM8(o + 0xCE) = OLD - 1;
+    }
+    return MEM32(o + 0x9C);
+}
+/* ---- the gate and the cow ----
+ * Gates are for people: before a way is looked for, for a cow or a beast, all of them
+ * are made walls (0x435270), and they open for nobody but a villager. So a cow that
+ * was led stayed outside, or looked for a way round, and mission 18, where she has to
+ * go in to the healer, could hardly be won. Now a cow that is led goes through. */
+int bb_led(uint32_t o) { return MEM8(o + 0xD4) == COW && MEM8(o + 0xF2) == LED && MEM32(o + 0x14); }      /* 0x441A39, 0x441A90 */
+void bb_bump(void) {                                       /* 0x449ADD: ecx has come to the square of the first argument */
+    uint32_t cow = g_ecx, gate = ARG(0);
+    if (bb_led(cow) && MEM8(gate + 0xD4) == 169 && MEM8(gate + 0xF2) == 0x5F) {
+        uint32_t open = 0x61, creak = MEM32(0x484320);
+        guest(sub_00454ED0, gate, 1, &open);
+        guest(sub_00453AB0, gate, 1, &creak);
+        MEM8(gate + 0xF5) = 24;
+        guest(sub_00437EE0, gate, 0, NULL);
+    }
+    g_ecx = cow;
+    sub_00448D70();
+}
+/* ---- mission 12 ----
+ * He who is to be freed is one of the player's, and so "one of the player's people is
+ * at the prison" was true of himself. (0x423326) */
+int bb_rescuer(uint32_t o) {
+    enum { MISSION12_BOMBER = 730 };
+    return !(MEM8(0x5E5CC3) == 12 && id_of(o) == MISSION12_BOMBER && MEM8(o + 0xF4) == 17 && !battle_on() && !quick_on());
+}
+/* ---- the hungry ----
+ * Whoever looks for something to eat (0x446110) went to the nearest egg or to the
+ * nearest building with anything in it, a well too: they drank and paid there, again
+ * and again, with bread and eggs waiting, and starved. Now it is a bakery or a farm;
+ * a brewery, whose ale hardly feeds, only where there is nothing better. */
+uint32_t bb_larder(uint32_t o) {                           /* its stock, if that is food */
+    enum { BAKERY = 7, BREWERY = 9, FARM = 18 };
+#define KIND_OF(o) MEM8(0x6638C7 + 914 * MEM8((o) + 0xD4))
+    uint32_t have = MEM32(o + 0x38);
+    if (!have) return 0;
+    uint8_t kind = KIND_OF(o);
+    if (kind == BAKERY || kind == FARM) return have;
+    if (kind != BREWERY) return 0;
+    for (uint32_t q = MEM32(0x554F98); q; q = MEM32(q + 4)) if (MEM8(q + 0xF7) == MEM8(o + 0xF7)) {
+        if (MEM8(q + 0xD4) == 111 && MEM8(q + 0xF2) == 0x5C) return 0;       /* an egg */
+        uint8_t k = KIND_OF(q);
+        if ((k == BAKERY || k == FARM) && MEM32(q + 0x38) && MEM16(MEM32(q + 0x38))) return 0;
+    }
+    return have;
+#undef KIND_OF
+}
 /* ---- couples ---- */
 /* A woman with a hut takes a man (0x4464B0), and several may have the same one: so
  * a village with few men still grows, and that stays. But she took the last on the
@@ -1005,26 +1073,48 @@ void bb_couple(uint32_t she) {
     }
     MEM32(she + 0x30) = 0;
 }
+/* When a woman wants a child the game calls her man home from anywhere, and what he was
+ * told is forgotten; only while he was chosen it let him be. So those who took mission
+ * 18's cow to the healer turned back again and again. Now she does not call him while he
+ * leads a cow or a prisoner, is on his way to where he was sent, or stands where he was
+ * told to, far from home. In that mission only: elsewhere it is as in 1997. (0x442D4C) */
+void bb_call(void) {
+    enum { AFIELD = 16 };
+    uint32_t he = ARG(0), home = MEM32(g_ecx + 0x1C);
+    int busy = MEM8(he + 0xFB) == 13;
+    if (MEM8(0x5E5CC3) != 18 || battle_on() || quick_on()) { sub_00446300(); return; }
+    if (MEM8(he + 0xFC) == STAND && MEM8(he + 0xF7) != 4) {
+        if (MEM8(he + 0x11D) && MEM8(he + 0xF1) < MEM8(he + 0xF0)) busy = 1;
+        else if (home && (abs(MEM8(he + 0xD8) - MEM8(home + 0xD8)) > AFIELD || abs(MEM8(he + 0xD9) - MEM8(home + 0xD9)) > AFIELD)) busy = 1;
+    }
+    for (uint32_t o = MEM32(0x554F98); o && !busy; o = MEM32(o + 4)) busy = bb_led(o) && MEM32(o + 0x14) == he;
+    if (busy) { RET(0, 2); return; }
+    sub_00446300();
+}
+/* No more children were wanted in a village of 40, its soldiers counted too. Now there
+ * is no such end for a person's village, nor in Quick Play and battles for any; homes
+ * still have to be there (0x442D32), and a little of the 5000 things there is room for
+ * on the land is kept free, for without any the game looks for a place for ever. In
+ * the story the enemies keep their 40. (0x442D36) */
+uint32_t bb_many(uint32_t block) {
+    enum { MOST = 40, THINGS = 4500 };
+    uint32_t n = MEM16(block + 0x14C), things = 0;
+    if (n < MOST || !(battle_on() || quick_on() || MEM32(block + 0x44) == 1)) return n;
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) things++;
+    return things < THINGS ? 0 : n;
+}
 /* Of those she may take (0x446557), one who is single before one who is not. */
 uint32_t bb_suitor(uint32_t best, uint32_t o) { return best && !MEM32(best + 0x30) && MEM32(o + 0x30) ? best : o; }
 /* A home is a hut, or a cabin: the game asks only for the first. */
 uint32_t bb_home(uint32_t o) { return battle_on() && lodge(o, M_CABIN) ? 2 : MEM8(o + 0xD4); }
 /* Who lives there already: a hut has one woman, whom a man joins; a cabin two. */
 uint32_t bb_room(uint32_t home) { return battle_on() && lodge(home, M_CABIN) ? women_of(home) >= 2 : MEM32(home + 0x20); }
-/* For how many of a village there is a home: a hut takes a woman and a man, a cabin
- * two of each. Who has been trained lives at the guild, and so counts as housed; a
- * child will want a bed one day, and the old do not give theirs back. */
-int build_beds(uint32_t p) {
-    int n = 0;
-    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) {
-        if (MEM8(o + 0xF7) != p) continue;
-        uint8_t t = MEM8(o + 0xD4), k = MEM8(o + 0xF4);
-        uint32_t home = MEM32(o + 0x1C);
-        if (t == 104) n++;
-        else if (t == 103) n += !(k == 1 || k == 2 || (k >= 11 && k <= 14)) && !(home && bb_home(home) == 2);
-        else if (!gone(o)) n += battle_on() && lodge(o, M_CABIN) ? 4 : t == 2 ? 2 : 0;
-    }
-    return n;
+/* At how many people a village wants no more children for want of huts: the game asks
+ * that half of them are fewer than its huts and one (0x442D32). Finished huts count,
+ * empty or not, and cabins do not; soldiers and children are people too. */
+int build_limit(uint32_t p) {
+    int huts = MEM16(0x554FBC + 0xD00 * p + 0x82);
+    return huts ? 2 * huts + 2 : 0;
 }
 static uint32_t house_of(uint32_t p, int mark) {
     for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (lodge(o, mark) && MEM8(o + 0xF7) == p && !gone(o)) return o;

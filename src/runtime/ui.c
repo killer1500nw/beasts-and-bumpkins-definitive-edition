@@ -14,6 +14,7 @@
 #include "net.h"
 #include "battle.h"
 #include "recomp_funcs.h"
+#include <stdio.h>
 #include <string.h>
 #include <stddef.h>
 #include <ctype.h>
@@ -24,7 +25,7 @@ void bb_net_click(void);
 
 /* ---- keys: seen where messages are, done at the main loop's next turn ---- */
 
-enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN, K_DELETE, K_PAGE, K_MAN };
+enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN, K_DELETE, K_PAGE, K_MAN, K_GUARD, K_ARMY };
 static volatile LONG g_keys, g_wheel;
 
 void ui_wheel(int delta) { if (wasd_ok()) InterlockedExchangeAdd(&g_wheel, delta); }
@@ -33,7 +34,8 @@ void ui_key(const MSG* m) {
     static const struct { uint8_t vk, what; } k[] = {
         { 'F', K_WHEAT }, { 'H', K_HUT }, { 'C', K_CHICKEN }, { 'G', K_SPEED }, { VK_HOME, K_HOME }, { 'V', K_HOME },
         { VK_ADD, K_FASTER }, { VK_OEM_PLUS, K_FASTER }, { VK_SUBTRACT, K_SLOWER }, { VK_OEM_MINUS, K_SLOWER },
-        { VK_NEXT, K_OUT }, { VK_PRIOR, K_IN }, { VK_DELETE, K_DELETE }, { 'I', K_PAGE }, { 'M', K_MAN } };
+        { VK_NEXT, K_OUT }, { VK_PRIOR, K_IN }, { VK_DELETE, K_DELETE }, { 'I', K_PAGE }, { 'M', K_MAN }, { 'T', K_GUARD } };
+    if (m->message == WM_KEYDOWN && m->wParam == 'A' && !(m->lParam & (1 << 30)) && wasd_ok() && (GetKeyState(VK_CONTROL) < 0 || MEM32(0x484738))) { InterlockedOr(&g_keys, 1 << K_ARMY); return; }
     if (m->message != WM_KEYDOWN || m->lParam & (1 << 30) || !wasd_ok() || GetKeyState(VK_CONTROL) < 0) return;
     for (int i = 0; i < (int)(sizeof k / sizeof k[0]); i++) if (m->wParam == k[i].vk) InterlockedOr(&g_keys, 1 << k[i].what);
 }
@@ -45,6 +47,48 @@ static void line(const char* s) {        /* in the middle of the screen, as the 
     guest(sub_0041E310, 0x5ECF38, 2, a);
 }
 static void no(uint32_t text) { sound(0x4842E0); line(MEM32(text) ? (const char*)PTR(MEM32(text)) : ""); }
+/* ---- the royal advisor's own warnings, about the player's village ----
+ * Wheat planted in spring is ripe in autumn, and a bakery makes bread of it: the
+ * farm is for milk. Only what changes is news, so a game that is loaded or begun
+ * says nothing about how it already is. */
+int g_test_plague;                       /* --plague N: every N steps a woman is gone, and halfway somebody falls ill, to test */
+static int builds(uint8_t id) {
+    uint32_t me = MEM32(0x4844A8);
+    for (int i = 0; me && i < MEM8(me + 0x2BE); i++) if (MEM8(me + 0x27E + i) == id) return 1;
+    return 0;
+}
+static void warn(const char* s) {
+    if (g_test_plague) fprintf(stderr, "[advice] step %u: %s\n", MEM32(0x4842C4), s);
+    line(s);
+}
+void ui_advise(void) {
+    enum { SEASON = 2880 };              /* steps */
+    static uint32_t step, well; static uint8_t whose; static int season, women, sick, begun;
+    uint32_t now = MEM32(0x4842C4), s = MEM32(0x484768);
+    uint8_t me = MEM8(0x4843F0);
+    int f = 0, ill = 0, bakery = 0, all = 0;
+    if (begun && now == step) return;
+    if (begun && g_test_plague > 1 && (now + (uint32_t)g_test_plague / 2) / (uint32_t)g_test_plague != (step + (uint32_t)g_test_plague / 2) / (uint32_t)g_test_plague)
+        for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xF7) == me && MEM8(o + 0xD4) == 0x67 && (int16_t)MEM16(o + 0xA0) > 0 && !MEM8(o + 0x11E)) { MEM8(o + 0x11E) = 1; break; }
+    if (begun && g_test_plague > 1 && now / (uint32_t)g_test_plague != step / (uint32_t)g_test_plague)
+        for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xF7) == me && MEM8(o + 0xD4) == 0x67 && MEM8(o + 0xF4) == 2) { MEM8(o + 0xF4) = 3; break; }
+    for (uint32_t o = MEM32(0x554F98), i = 0; o && i < 5000; o = MEM32(o + 4), i++) {
+        uint8_t t = MEM8(o + 0xD4);
+        if (MEM8(o + 0xF7) != me) continue;
+        if (t == 0x67) all++, f += MEM8(o + 0xF4) == 2, ill += MEM8(o + 0x11E) && (int16_t)MEM16(o + 0xA0) > 0;
+        else if (MEM8(0x6638C7 + 914 * t) == 7) bakery = 1;
+    }
+    int same = begun && whose == me && now > step && now - step < SEASON && all;
+    if (same) {
+        if (season == 3 && s == 0 && bakery && builds(0x4E))
+            warn("You may want to consider planting some wheat now, so it can be harvested by autumn to build up supplies of bread.");
+        if (f < women && f == 2) warn("Only two women who can have children are left in the village! Protect all females at all costs!");
+        if (f < women && f == 1) warn("Only one woman who can have children is left in the village! Protect all females at all costs!");
+        if (ill && !sick && now - well > SEASON / 2) warn("Sickness has broken out in the village, and villagers are falling ill! A priest can heal them.");
+    } else well = now - SEASON;
+    if (same && sick && !ill) well = now;      /* over: one who falls ill again at once is no news */
+    begun = 1; whose = me; step = now; season = (int)s; women = f; sick = ill;
+}
 
 /* As a click on its tile in the build panel (sub_0041A7B0). */
 static void place(uint8_t id, const char* missing) {
@@ -150,6 +194,42 @@ static void a_man(void) {
     guest(sub_00427560, ME, 2, a);
     sprintf(s, "Village man %d of %d", at, n);
     line(s);
+}
+/* Ctrl and A: the soldiers on the screen are chosen, and nobody who works, prays or
+ * casts spells. The screen is the map's, larger when it is seen from further away. */
+static void army(void) {
+    enum { MOST = 32 };
+    int all = 0, n = 0;
+    char s[48];
+    if (!ME) return;
+    for (int pass = 0; pass < 2; pass++) {
+        for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) {
+            uint8_t k = MEM8(o + 0xF4);
+            if (MEM8(o + 0xD4) != 103 || MEM8(o + 0xF7) != MEM8(0x4843F0) || !(k == 6 || k == 7 || k == 8 || k == 16 || k == 19)) continue;
+            if (!(MEM32(o + 0x9C) & 0x200000) || MEM8(o + 0x9D) & 0x10 || (int16_t)MEM16(o + 0xA0) <= 0 || MEM32(o + 0x28) || MEM8(o + 0xF2) == 0x73) continue;
+            int x = ((int16_t)MEM16(o + 0xBE) + (int16_t)MEM16(o + 0xC2)) / 2, y = ((int16_t)MEM16(o + 0xC0) + (int16_t)MEM16(o + 0xC4)) / 2;
+            if (x < 0 || y < (int)bb_map_top || x >= (int)bb_map_w || y >= (int)bb_map_h) continue;
+            if (!pass) { all++; continue; }
+            if (n >= MOST) break;
+            uint32_t a[2] = { o, !n };                         /* one of them answers */
+            guest(sub_00427560, ME, 2, a);
+            n++;
+        }
+        if (!all) { sound(0x4842E0); line("No soldiers on the screen"); return; }
+        if (!pass) { MEM8(0x5C5B64) = 0; MEM8(0x5E4740) = 0; guest(sub_00427810, ME, 0, NULL); }
+    }
+    if (all > n) sprintf(s, "%d of %d soldiers", n, all);
+    else sprintf(s, n == 1 ? "%d soldier" : "%d soldiers", n);
+    line(s);
+}
+/* The hand button's order, to all who are chosen (its kind 19: how they behave). */
+static void guard(void) {
+    enum { STAND = 22 };
+    if (!ours()) { sound(0x4842E0); line("Choose some soldiers first"); return; }
+    uint8_t m[16] = { 19, 0, 16, 0, MEM8(0x4843F0), 0, 0, 0, 0, 0, 2, 0, MEM8(object(MEM32(ME + 0x452)) + 0xFC) == STAND ? 0 : STAND };
+    int on = squad_hand();
+    net_post(m);
+    if (on >= 0) line(on ? "On guard" : "Off guard");
 }
 /* Mission 24 was saved in 1997 with some fifty villagers chosen: the list has
  * room for 32, and the others lie where the groups are, as groups of 43 and 44
@@ -527,6 +607,8 @@ void ui_tick(int x, int y) {
     if (k & 1 << K_CHICKEN && map) place(0x6F, "Chickens can not be bought yet");
     if (k & 1 << K_PAGE && map) dd_page(-1);
     if (k & 1 << K_MAN && map) a_man();
+    if (k & 1 << K_ARMY && map) army();
+    if (k & 1 << K_GUARD && map) guard();
     if (k & 1 << K_DELETE && map) build_delete();
     if (k & 1 << K_SPEED) speed(1, 1);
     if (k & 1 << K_FASTER) speed(1, 0);

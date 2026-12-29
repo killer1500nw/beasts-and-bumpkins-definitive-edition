@@ -202,7 +202,8 @@ int options_line(int page, int i, char* s, int* plain) {
         return 1;
     case O_SCREEN: {
         int w = 0, h = 0;
-        if (i > 2) return 0;
+        if (i > 3) return 0;
+        if (i == 3) sprintf(s, "BOTTOM TOOLBAR  %s", g_opt.tiles == 2 ? "BIGGEST" : g_opt.tiles ? "BIG" : "NORMAL");
         if (i == 0) sprintf(s, "DISPLAY  %s", g_present.fullscreen ? "FULL SCREEN" : "WINDOWED");
         if (i == 1) { present_client(&w, &h); sprintf(s, "RESOLUTION  %d X %d", w, h); *plain = g_present.fullscreen; }
         if (i == 2) sprintf(s, "WIDESCREEN  %s", k_shape[shape()].name);
@@ -240,6 +241,7 @@ void options_step(int page, int i, int way, int round) {
     else if (page == O_SCREEN && i == 0) InterlockedExchange(&g_screen, 1);
     else if (page == O_SCREEN && i == 1 && !g_present.fullscreen) size_step(way);
     else if (page == O_SCREEN && i == 2) g_opt.width = k_shape[(shape() + way + N(k_shape)) % N(k_shape)].width;
+    else if (page == O_SCREEN && i == 3) g_opt.tiles = (g_opt.tiles + way + 3) % 3;
     else if (page == O_LANGUAGE && round && i < languages(l)) {
         g_opt.language = l[i];
         if (net_on) note("the language changes after this game");

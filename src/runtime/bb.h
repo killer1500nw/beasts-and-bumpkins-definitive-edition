@@ -77,6 +77,7 @@ typedef struct {
     int groups;                           /* their tabs under the bar */
     int land;                             /* the small map shows all of it */
     int easy;                             /* the story (easy.c) */
+    int tiles;                            /* the build panel: 0 small, 1 big, 2 biggest */
     int width;                            /* of the map; 640 is the original's (dd_view) */
 } bb_options;
 extern bb_options g_opt;
@@ -111,7 +112,6 @@ void pace_report(void);
 extern int g_check_paths;
 void bb_path_report(void);
 extern int g_test_tiles, g_test_wizard;
-#define BB_TILE 41                       /* how wide the small build panel's tiles are */
 int  dd_view_w(void);
 double dd_zoom(int way, int x, int y);    /* a step out or in, about this point: how far out it is now */
 LPARAM dd_unscale(LPARAM l);
@@ -159,6 +159,7 @@ void ui_map_name(const char* s);          /* typed; empty: any */
 const char* ui_map(void);
 enum { GROUP_PICK, GROUP_SET, GROUP_ADD, GROUP_NEW, GROUPS = 10 };
 void ui_groups_clean(void);
+void ui_advise(void);                     /* the royal advisor's own warnings */
 int  ui_group_size(int g);                /* groups of villagers: 0 to 9, as the keys */
 int  ui_group_chosen(int g);              /* it is what is chosen now */
 int  ui_group_new(void);                  /* several are chosen and are no group yet: the one to make, or -1 */
@@ -194,7 +195,7 @@ void build_kill_button(int which);         /* 1 kill, 2 cut a tree down */
 int  build_kill_click(uint32_t o);        /* 1: it was for that */
 int  build_kill_end(void);
 int  build_meat(uint32_t p);              /* what the village has */
-int  build_beds(uint32_t p);              /* and for how many there is a home */
+int  build_limit(uint32_t p);             /* and at how many people births stop for want of huts */
 int  build_ballista(void);                /* a click on one's own: it is chosen */
 void build_list(uint32_t block);
 int  quick_all(uint32_t block);           /* quick.c */
@@ -203,6 +204,13 @@ void build_step(uint32_t ticks);         /* inside the world: what the cut thing
 /* quick.c */
 extern int g_quick_seed;                  /* --quick N: the same field each time */
 int  quick_on(void);
+int  bb_safe(uint32_t o);
+void squad_step(void);                    /* squad.c: soldiers fight as a group */
+void squad_stand(uint32_t o);             /* the hand button, its number in ARG(1) */
+int  squad_hand(void);                     /* what the hand would do to the chosen: 1 posts, 0 none, -1 no soldiers */
+extern uint32_t bb_map_w, bb_map_h, bb_map_top;
+int  squad_guards(uint32_t o);
+void squad_test(int who, int how);
 /* disc.c: the player's own disc, unpacked under a folder (game\, music\) */
 typedef void (*disc_progress)(int percent, const char* what);
 int  disc_ready(const char* root);
