@@ -1,6 +1,7 @@
 # Beasts & Bumpkins: Definitive Edition
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+<a href="https://quiverlauncher.com"><img alt="Quiver Launcher" src="https://img.shields.io/badge/Quiver_Launcher-6b4a2b?style=for-the-badge" height="48"></a>
 
 **A fan-made recompilation of Beasts & Bumpkins (1997) for modern Windows, and for Linux and the Steam Deck.**
 
@@ -57,6 +58,9 @@ No emulator, no CD in the drive, no installer.
 ![The main menu, with Quick Play and Multiplayer](docs/screenshots/main-menu.png)
 *The main menu, with Quick Play and Multiplayer*
 
+![The page before a battle: the villages and their teams, the land, and the settings](docs/screenshots/battle-setup.png)
+*Quick Play: the villages, the land and every setting on one page*
+
 ## What is new
 
 - **Multiplayer**: two to four players, on one network or over the internet: battles from opposite corners of a large field, alone, in teams or together against the computer, and the missions as a co-op story
@@ -72,6 +76,7 @@ No emulator, no CD in the drive, no installer.
 - **Modern controls**: left click chooses, right click gives orders; WASD, keyboard shortcuts, Xbox controller. The 1997 mouse is still there as an option
 - **A better interface**: the build panel is always visible, the bars are smaller, and your food and drink stocks are on screen, with the number of villagers, how many your huts allow before births stop (10/14: green for enough huts, yellow for nearly full, red for full), the women who can still have children, a bar for thirst beside the water, milk and ale, one for hunger beside the bread, eggs and meat, and the season with its name in the middle. A royal advisor tells the news in a speech bubble, and warns you when it is time to plant wheat, when hardly any women are left and when sickness breaks out. The build panel comes in three sizes (OPTIONS, SCREEN): the larger ones are made for the Steam Deck
 - **Game speed**: speed up the slow stretches or slow things down, from 50% to 400%, at any time with one key
+- **The objective on the screen** in the story: what to do, how hard it is, and live counts of gold, villagers and cows, which enemy villages are destroyed, the time left and the health of whoever must live. The TIPS button opens a map and advice for each of the 30 missions
 - **An options menu** in the game's own style, on the title and in a game (Esc): music and sound effects, full
   screen or a window and its size, widescreen, language (English, German, French, Italian, Spanish, changed at
   once), and the mouse, "AoE style" or as in 1997
@@ -168,7 +173,7 @@ a virtual Steam controller. Please report how it goes.
 5. Start it, also from Game Mode, and choose your `.cue` file if it asks.
 
 If it does not start, make it executable: `chmod +x bumpkins`.
-Save states move between the Windows and Linux versions, and both can play together.
+Save states move between the Windows and Linux versions, if both have the same game files, and both can play together.
 
 ## Controls
 
@@ -179,7 +184,7 @@ Save states move between the Windows and Linux versions, and both can play toget
 | Right click with a spell chosen | casts it there: choose one wizard or priest, then a spell on the wheel. Left click puts the spell away. (With the original mouse, left click casts) |
 | Left click with a hut or cabin | places it, and the next one is ready: click again for as many as you want, right click to stop |
 | Hold left while placing | goes on placing fences, fields, paths and farms along the way |
-| Right click while placing | removes the fence, field, tree or other small thing there for 25 gold; on empty ground it cancels |
+| Right click while placing | removes the fence, field, tree or other small thing there for 25 gold, with the chicken chosen a chicken coop of yours, and with the apple chosen an apple tree of yours, wherever you click on it; on empty ground it cancels |
 | Left click on the small map | the view jumps there |
 | Right click on the small map | the chosen villagers go there |
 | I, or the heart beside the face | the page about the chosen villager; again, or a click on it, closes it. Rest the mouse on a gauge to read what it means |
@@ -189,6 +194,8 @@ Save states move between the Windows and Linux versions, and both can play toget
 | Mouse wheel, Page Up / Page Down | zoom |
 | F, H, C | place a wheat field, a peasant hut, a chicken |
 | M | chooses a village man, ready to be sent to a guild; again for the next one. Those with nothing to do come first, and whoever is on his way to a guild is left out |
+| E | chooses a priest, who heals, cures sickness and puts out fires; again for the next one, twice quickly goes to him |
+| R | chooses a wizard, in the same way |
 | Click the red number beside THIRST or HUNGER | chooses the villagers who go without and shows the worst off; again for the next one |
 | Ctrl + A | chooses the soldiers on the screen, up to 32; villagers, priests and wizards are left alone |
 | T | the hand button: the chosen soldiers go on guard, again and they are off it. On guard they step out up to three squares to fight, and come back |
@@ -198,7 +205,9 @@ Save states move between the Windows and Linux versions, and both can play toget
 | Ctrl + 0 to 9 | make a group of the chosen villagers (or click **+** under the top bar) |
 | 0 to 9 | choose that group; twice quickly goes there |
 | Shift + 0 to 9 | add the chosen villagers to that group |
-| F5 / F8 | save / load state 1 |
+| TIPS in the top bar, F1 | advice and a map for this mission; again, Escape or a click on it closes it |
+| Click the objective's heading | folds it away, or shows it again |
+| F5 / F8 | save / load state 1. SAVE GAME in the menu (Esc) saves into any of the nine states, and LOAD GAME lists them all |
 | F9, F11, F12 | vivid color (chat in multiplayer), fullscreen, scaling |
 | OPTIONS, on the title and after Esc in a game | sound, screen, language, mouse and difficulty; a click takes the next value, the right button, the wheel and the left and right arrow keys go back and forth |
 | F10 | settings: save states, missions, widescreen, speed, volume, language, mouse, cheats |
@@ -214,14 +223,19 @@ village (left) and changes the speed (right). Pressing the left stick opens the 
 
 ## Quick Play
 
-A battle for one player, straight from the main menu. Pick a line to change it; the choices are remembered.
+A battle for one player, straight from the main menu. Everything is on one page: the villages at the left, the
+land to come below them, the options at the right on two tabs, *Settings* and *Land*.
+Click a field and choose from the list that opens. The mouse wheel over a field changes it
+too, and so do the arrow keys and Enter. The choices are remembered; **Reset** puts
+everything back as it was at first.
 
 | Option | |
 |---|---|
-| Fight | one, two or three enemies; two or three who are allies; two with an ally on your side |
-| To win, computers | as in a [multiplayer battle](#multiplayer) |
-| The land | see [below](#the-land) |
-| More options | gold, people to begin with, buildings, cut content, [wild beasts](#wild-beasts), illness, aging, and whether unseen land is dark |
+| Village of | each of the three others: a computer or nobody |
+| Team | 1 or 2, for each village, when two teams fight |
+| Fight | each alone, two teams, or all against you |
+| Settings | to win, computers, gold, people to begin with, buildings, cut content, [wild beasts](#wild-beasts), aging, illness, and whether unseen land is dark: as in a [multiplayer battle](#multiplayer) |
+| Land | see [below](#the-land) |
 
 ### Cut content
 
@@ -231,7 +245,7 @@ filled in, so how they behave is partly our guess. They are only in Quick Play a
 multiplayer battles; the missions stay as they were. In multiplayer the host
 decides for everybody.
 
-The option **Cut content**, under *More options*, is *Off*, *On* or *With
+The option **Cut content**, under *Settings*, is *Off*, *On* or *With
 disasters*. With **Buildings** on *Step by step*, cut content comes last, once
 everything else is unlocked. On *Simple only* there are no
 tower, thumper, trebuchet, ballista and barracks.
@@ -271,7 +285,7 @@ With cut content on, a chosen man or woman also has two more buttons beside the 
 
 ### Wild beasts
 
-Off to begin with; a line under *More options* in Quick Play and in multiplayer battles.
+Off to begin with; an option under *Settings* in Quick Play and in multiplayer battles.
 The missions' own beasts come out of the wild in small packs and go for a village, a
 player's or a computer's, and then for whoever is nearest. The stronger ones only join
 later packs, and zombies come only at night. Soldiers, guards and spells deal with them.
@@ -286,13 +300,13 @@ The minutes are at the game's normal speed. There are never more than two, four 
 
 ### The land
 
-Quick Play and multiplayer battles share this page. A small picture shows the land
-to come: you are yellow, friends are blue, enemies are red.
+The same in Quick Play and multiplayer battles. A small picture shows the land to come,
+with each village in its own color. The options are on the tab *Land*.
 
 | Option | |
 |---|---|
-| Called | the land's name, which is its seed. Pick it for another one |
-| Type its name | the same name with the same land options and the same fight always makes the same map, so you can play it again or tell a friend. Leave it empty for a new one each time |
+| New Land | another one, with another name |
+| Name It | type the land's name: the same name with the same land options and the same fight always makes the same map, so you can play it again or tell a friend. Leave it empty for a new one each time |
 | Land | open plain, woods, rivers, rocks or lakes; sets the next three to what is usual there |
 | Woods, water, rocks | from none to a lot |
 | Corners | all alike, which is fair, or all different |
@@ -300,20 +314,21 @@ to come: you are yellow, friends are blue, enemies are red.
 
 ## Multiplayer
 
-1. One player picks **Multiplayer > Battle** or **Co-Op Story** in the main menu.
-2. The others pick **Multiplayer > Join a game** and type the host's address. The
+1. One player picks **Multiplayer > Host a Battle** or **Co-op Story** in the main menu.
+2. The others pick **Multiplayer > Join a Game** and type the host's address. The
    host's F10 menu shows and copies it: one address for your own network, one for the internet.
 
 **Battle.** Up to four villages, each in its own corner of a large field that is
-made anew every time and is the same for all corners. The menu shows who has
-which village. The host clicks a village to leave it open for a friend, give it to the
-computer or leave it out, and starts when everybody is there.
+made anew every time and is the same for all corners. The page is the
+one of [Quick Play](#quick-play), with everybody's names. For each village the host chooses
+whether it is open to a friend, a computer's or nobody's, and starts when everybody is
+there. The others see every change as it is made.
 
 | Option | |
 |---|---|
-| Fight | each alone; two teams (click a village to change its team); all players against the computers |
+| Fight | each alone; two teams (choose each village's beside its name); all players against the computers |
 | To win | be the last village standing; have the most people and gold after half an hour; have sixty people first; earn ten thousand gold first. Whoever loses all their people is out in each of them |
-| The land | a page of its own, see [the land](#the-land) |
+| Land | a tab of its own, see [the land](#the-land) |
 | People | to begin with: a few, more or many |
 | Computers | easy, normal or hard: how soon they attack (after about 14, 10 or 6 minutes at normal speed) and how many soldiers and settlers they are sent. A village with fewer than four people left gets no more help |
 | Gold | to begin with: a little (2000), enough (5000), plenty (10000) or riches (20000) |
@@ -369,7 +384,7 @@ what you did just before. Do not attach files from the game.
 ## Your files
 
 Everything stays in the program's folder: saves in `saves`, save states in
-`states`, settings in `bumpkins.ini`, messages in `bumpkins.log`. To remove the
+`states` (one to two MB each), settings in `bumpkins.ini`, messages in `bumpkins.log`. To remove the
 game, delete the folder. `--data FOLDER` keeps all of it somewhere else.
 
 ## Building it

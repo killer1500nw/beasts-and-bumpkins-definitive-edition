@@ -386,8 +386,16 @@ static int path_at(uint32_t p, int x, int y) {
         }
     return 1;
 }
-static void clear_do(uint32_t p, int x, int y) {
-    uint32_t o = small_at(p, x, y);
+/* A chicken of p's own on its nest. Only with a chicken at the pointer: it was
+ * bought, and who puts something else away over it does not mean to lose it. */
+enum { HEN = 111, APPLE = 94, APPLE_GROWN = 79 };
+static uint32_t hen_at(uint32_t p, int x, int y) {
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == HEN && MEM8(o + 0xF7) == p && MEM8(o + 0xD8) == x && MEM8(o + 0xD9) == y && !gone(o)) return o;
+    return 0;
+}
+static void clear_do(uint32_t p, int x, int y, int hens) {
+    uint32_t o = hens ? hen_at(p, x, y) : 0;
+    if (!o) o = small_at(p, x, y);
     if (GOLD(p) < FEE(p)) return;
     if (o) { take(o); flush(); }
     else if (path_at(p, x, y)) { uint32_t a[2] = { (uint32_t)x, (uint32_t)y }; MEM8(CELL(x, y) + 1) = 0; guest(sub_00418360, 0, 2, a); }
@@ -690,6 +698,16 @@ static void pic_load(void) {               /* the game never did; it keeps its p
         if (g_net_log) fprintf(stderr, "[pic] %s: %x\n", k_pic[i], g_pic[i]);
     }
 }
+uint32_t build_pic(const char* name) {
+    for (uint32_t p = MEM32(0x4EEBC8 + 0x20EC2); p; p = MEM32(p + 0x2F6)) if (!strcmp((const char*)PTR(p), name)) return p;
+    uint32_t a[2] = { LINE, 1 };
+    char was[16];
+    memcpy(was, PTR(LINE), 16);
+    strcpy((char*)PTR(LINE), name);
+    uint32_t p = ask(sub_0042F320, 0x4EEBC8, 2, a);
+    memcpy(PTR(LINE), was, 16);
+    return p;
+}
 /* At nightfall the game goes through a list of its own of the pictures it keeps ready; at dawn it loads whatever was darkened again. */
 void bb_night(void) {
     if (!cut_on()) return;
@@ -759,7 +777,7 @@ static void train_do(uint32_t p, uint32_t o) {
  * woman, a sound, and whoever does it eats (states 3 and 4); nothing ever began
  * it. The pictures of the goods have a steak too. So: an order of its own, and
  * what is left over feeds the hungry of the village. */
-enum { COW = 110, HEN = 111, JOB_KILL = 99, FROM_COW = 12, FROM_HEN = 3, HUNGRY = 48, FULL_MEAL = 56 };
+enum { COW = 110, JOB_KILL = 99, FROM_COW = 12, FROM_HEN = 3, HUNGRY = 48, FULL_MEAL = 56 };
 static uint32_t flag_at(uint32_t p) {
     for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 98 && MEM8(o + 0xF7) == p && !gone(o)) return o;
     return 0;
@@ -1306,7 +1324,7 @@ void build_order(const uint8_t* m) {
     uint32_t id;
     if (!build_order_ok(m) || m[4] > 3) return;
     if (m[0] == ORDER_BUILD) build_do(m[4], m[5], m[6], m[7], m[8]);
-    else if (m[0] == ORDER_CLEAR) clear_do(m[4], m[5], m[6]);
+    else if (m[0] == ORDER_CLEAR) clear_do(m[4], m[5], m[6], m[7]);
     else if (m[0] == ORDER_KILL) kill_do(m[4], obj(m[6] | (uint32_t)m[7] << 8), obj(m[8] | (uint32_t)m[9] << 8));
     else if (m[0] == ORDER_TRAIN) { memcpy(&id, m + 6, 4); train_do(m[4], obj(id)); }
     else if (m[0] == ORDER_SHELTER) { memcpy(&id, m + 6, 4); shelter_do(m[4], obj(id)); }
@@ -1397,14 +1415,29 @@ static void hold_tick(int mx, int my) {
 /* The right button let go with something to build at the pointer: 1, there was
  * something small there, and it goes on. */
 static uint8_t g_kept;
+/* p's apple tree with the pointer on its picture, or 0: as the game finds what is under the pointer, which it does not while something is to be placed. */
+static uint32_t apple_under(uint32_t p, int mx, int my) {
+    uint32_t best = 0;
+    int far_ = 1 << 30;
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) {
+        if ((MEM8(o + 0xD4) != APPLE && MEM8(o + 0xD4) != APPLE_GROWN) || MEM8(o + 0xF7) != p || !MEM8(o + 0x128) || gone(o)) continue;
+        int l = (int16_t)MEM16(o + 0xBE), t = (int16_t)MEM16(o + 0xC0), r = (int16_t)MEM16(o + 0xC2), b = (int16_t)MEM16(o + 0xC4), d = abs((l + r) / 2 - mx) + abs((t + b) / 2 - my);
+        if (mx >= l && mx <= r && my >= t && my <= b && d < far_) far_ = d, best = o;
+    }
+    return best;
+}
 int build_right(int mx, int my) {
     int x = (int)MEM32(0x4846D0), y = (int)MEM32(0x4846D4);
     uint32_t p = LOCAL;
     g_kept = 0;
-    if (!PLACING || MEM8(0x4843E8) || MEM32(0x48443C) || dd_over(mx, my) || (!small_at(p, x, y) && !path_at(p, x, y))) return 0;
+    if (PLACING == APPLE && !small_at(p, x, y)) {              /* a grown one is tall: its crown stands before the squares behind it */
+        uint32_t o = apple_under(p, (int)bb_big((uint32_t)mx), (int)bb_big((uint32_t)my));
+        if (o) x = MEM8(o + 0xD8), y = MEM8(o + 0xD9);
+    }
+    if (!PLACING || MEM8(0x4843E8) || MEM32(0x48443C) || dd_over(mx, my) || (!(PLACING == HEN && hen_at(p, x, y)) && !small_at(p, x, y) && !path_at(p, x, y))) return 0;
     g_kept = PLACING;
     if (GOLD(p) < FEE(p)) { sound(0x4842E0); line(MEM32(0x603934) ? (const char*)PTR(MEM32(0x603934)) : ""); return 1; }
-    post(ORDER_CLEAR, (uint8_t)x, (uint8_t)y, 0, 0);
+    post(ORDER_CLEAR, (uint8_t)x, (uint8_t)y, PLACING == HEN, 0);
     sound(0x4842F8);
     outline();
     return 1;

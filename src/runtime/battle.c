@@ -279,7 +279,8 @@ static int plan(BattleSet* s, uint8_t spot[4][2], int of[4]) {
     }
     return 0;
 }
-void battle_picture(const BattleSet* from, uint32_t me_, uint32_t* out) {
+const uint32_t k_village[4] = { 0xFFC828C8, 0xFFE84C10, 0xFF10D8D8, 0xFF1BD31F };      /* as on the small map */
+void battle_picture(const BattleSet* from, uint32_t* out) {
     static const uint32_t color[KINDS] = { 0x2C7A24, 0x2E5CB0, 0x0E4418, 0x85807A, 0x6E9A34, 0x86683C };
     BattleSet s = *from;
     uint8_t spot[4][2];
@@ -292,7 +293,7 @@ void battle_picture(const BattleSet* from, uint32_t me_, uint32_t* out) {
             c = 0xFF000000 | (x < 3 || y < 3 || x > N - 4 || y > N - 4 ? 0x1C140C : color[g_m[y * N + x]]);
             for (int p = 0; p < 4; p++) if (of[p] >= 0) {
                 int d = (int)hypot(x - spot[of[p]][0], y - spot[of[p]][1]);
-                if (d < 9) c = d > 6 ? 0xFF000000 : (uint32_t)p == me_ ? 0xFFFFE060 : s.team[p] == s.team[me_ & 3] ? 0xFF50E0FF : 0xFFF03020;
+                if (d < 9) c = d > 6 ? 0xFF000000 : k_village[p];
             }
         }
         out[v * PICTURE_W + u] = c;

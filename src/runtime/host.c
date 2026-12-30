@@ -207,6 +207,7 @@ static void opt_save(void) {
     present_ini_set_int("game", "right_click_acts", g_opt.mouse);
     present_ini_set_int("game", "group_tabs", g_opt.groups);
     present_ini_set_int("game", "whole_small_map", g_opt.land);
+    present_ini_set_int("game", "objective_open", g_opt.goals);
     present_ini_set_int("game", "language", g_opt.language);
     present_ini_set_int("game", "skip_intro", g_opt.skip_intro);
 }
@@ -225,12 +226,14 @@ static void opt_load(void) {
     g_opt.mouse = present_ini_int("game", "right_click_acts", 1) != 0;
     g_opt.groups = present_ini_int("game", "group_tabs", 1) != 0;
     g_opt.land = present_ini_int("game", "whole_small_map", 1) != 0;
+    g_opt.goals = present_ini_int("game", "objective_open", 1) != 0;
     g_opt.language = clampi(present_ini_int("game", "language", 0), 0, 4);
     g_opt.skip_intro = present_ini_int("game", "skip_intro", 0) != 0;
 }
 
 static int g_easy_log;
 void opt_keep(void) { opt_save(); }
+void opt_goals(int open) { if (g_opt.goals != open) { g_opt.goals = open; opt_save(); } }
 void opt_land(int whole) { if (g_opt.land != whole) { g_opt.land = whole; opt_save(); } }
 
 /* The next speed up or down; round again from the fastest to 100%, if so asked. */
@@ -252,6 +255,8 @@ static DWORD g_note_until;
 void note(const char* s) { strncpy(g_note, s, sizeof g_note - 1); g_note_until = GetTickCount() + 2500; }
 
 static void slot_path(int n, char* out) { _snprintf(out, MAX_PATH - 1, "%sslot%d.bbstate", g_state_dir, n); out[MAX_PATH - 1] = 0; }
+void state_slot(int n, char* out) { slot_path(n, out); }
+void state_want(int n) { InterlockedExchange(&g_want, n); }
 static int slot_label(int n, char* out, int size, const char* key) {
     char p[MAX_PATH];
     WIN32_FILE_ATTRIBUTE_DATA d;
@@ -276,11 +281,13 @@ static void do_states(void) {
     slot_path(abs(n), p);
     if (n < 0 && net_on == NET_JOIN) { note("only the host can load a state"); return; }
     if (n > 0) net_state_going();
-    int ok = n > 0 ? state_save(p) : state_load(p);
+    dd_tips(0);                                             /* or its hold on the clock would be in the state */
+    int ok = n > 0 ? state_save(p, 1) : state_load(p);
     if (n > 0 || ok) net_state_back(n < 0);
     if (n < 0 && ok) ach_casual("save_state");
-    _snprintf(s, sizeof s, n > 0 ? ok ? "state %d saved" : "state %d could not be saved" : ok ? "state %d loaded" : "no state %d to load", abs(n));
+    _snprintf(s, sizeof s, n > 0 ? ok ? "state %d saved" : "state %d could not be saved" : ok ? "state %d loaded" : state_other_files ? "state %d was made with other game files" : GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES ? "state %d could not be loaded" : "no state %d to load", abs(n));
     note(s);
+    if ((n > 0 || !ok) && MEM32(G_MODE) == 2 && !MEM32(0x5CA308)) { s[0] &= ~32; ui_say(s); }      /* the window's title is not seen in fullscreen; after it was saved, or it would be in there */
 }
 
 /* Any mission, by the game's own "restart mission": the number, the flag that
@@ -608,7 +615,7 @@ static void wasd_tick(void) {             /* a menu came up, or another window: 
 static void menu_place(void) {
     uint32_t mode = MEM32(G_MODE), view = MEM32(0x48443C);
     int map = mode == 2 && !MEM32(0x5CA308) && view != 2 && view != 3;
-    present_title.menu_anywhere = !ui_options() && !MEM32(0x484700) && (!map || (view < 2 && g_my < 41 - (int)bb_up));
+    present_title.menu_anywhere = !ui_options() && !setup_on() && !MEM32(0x484700) && (!map || (view < 2 && g_my < 41 - (int)bb_up));
 }
 
 static void saw_message(const MSG* m) {

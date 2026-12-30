@@ -829,7 +829,7 @@ static void share_state(void) {
     if (!g_ui_seed) g_ui_seed = 12345;
     MEM8(PAUSED) = 0;
     easy_begin();                         /* the host's choice goes with it */
-    int ok = state_save(tmp_path());
+    int ok = state_save(tmp_path(), 0);
     uint8_t* p = ok ? read_all(tmp_path(), &n) : NULL;
     DeleteFileA(tmp_path());
     if (!p) { net_say("The game could not be sent."); alone(); return; }

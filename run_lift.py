@@ -100,6 +100,7 @@ PATCHES = [
     (0x0043251C, 'RECOMP_CALL', 'bb_box_begin(esp); RECOMP_CALL'),
     # the title's menu: MULTIPLAYER (ui.c)
     *[(a, 'sub_0041ED10', 'bb_menu_page') for a in (0x405417, 0x419FED, 0x41E6E4, 0x41F7B7)],
+    *[(a, 'sub_0041E700', 'bb_menu_draw') for a in (0x40B2C7, 0x40B7FC)],
     *[(a, 'sub_0041F810', 'bb_menu_pick') for a in (0x41EB29, 0x41EB7D, 0x41EC7F)],
     *[(a, 'sub_00415ED0', 'bb_loaded') for a in (0x0041FAF7, 0x0041FDFB)],              # a saved game (ach.c)
     # Quick Play (quick.c)
@@ -218,7 +219,7 @@ def patch():
             text = text[:i] + ('extern uint32_t bb_extra, bb_up; void bb_bar_begin(int); void bb_bar_end(int); void bb_bar_at(uint32_t); void bb_bar_money(void); int bb_path(uint32_t, uint32_t, uint32_t, int); void bb_path_check(uint32_t); int bb_path_clear(uint32_t, int); void bb_path_new(void); int bb_path_near(uint32_t, uint32_t); int bb_path_more(uint32_t); void bb_recolor(uint32_t, uint32_t, uint32_t); void bb_land_begin(void); void bb_land_end(void);\n'
                 'void bb_panel_begin(void); void bb_panel_end(uint32_t); uint32_t bb_panel_x(uint32_t); uint32_t bb_panel_y(uint32_t);\n'
                 'uint32_t bb_panel_side(void); void bb_face_begin(void); void bb_face_end(uint32_t); void bb_face_click(void);\n'
-                'void bb_bar_food(void); void bb_bar_hint(void); void bb_jobs_draw(void); void bb_wheel_hint(void); uint32_t bb_wheel_down(void); void bb_left_up(void); void bb_right_down(void); void bb_spell_left(void); void bb_right_up(void); void bb_menu_page(void); void bb_menu_pick(void);\n'
+                'void bb_bar_food(void); void bb_bar_hint(void); void bb_jobs_draw(void); void bb_wheel_hint(void); uint32_t bb_wheel_down(void); void bb_left_up(void); void bb_right_down(void); void bb_spell_left(void); void bb_right_up(void); void bb_menu_page(void); void bb_menu_pick(void); void bb_menu_draw(void);\n'
                 'extern uint32_t bb_map_w, bb_map_h, bb_map_top, bb_held[6]; uint32_t bb_map_deep(void); uint32_t bb_big(uint32_t); uint32_t bb_small(uint32_t); uint32_t bb_scroll(uint32_t); void bb_map_pass(void); void bb_box_begin(uint32_t);\n') + text[i:]
         if re.search(r'bb_(loaded|only_fire|task|manner|cost|plain|heal|hurt|night|lodge_draw|name|home|room|arrive|brew|safe|worm|bolt|raised|house_pic|fee|trained|flame_draw|turret|cradle|tower_shot|spares|bridge_down|mirror|season|tile|news|box_y|ages|drives|far|edge|land_click|kept|price|can_build|build|mark|unmark|first_at|next_at|icon|choose|computer|target|net_|group_|me|my|fog|team|lines)', text) and NET not in text:
             i = text.index('\n', text.rfind('#include')) + 1

@@ -76,6 +76,7 @@ typedef struct {
     int cheats, language, skip_intro;
     int mouse;                            /* left chooses, right does; 0: as in 1997 */
     int groups;                           /* their tabs under the bar */
+    int goals;                            /* the objective is unfolded */
     int land;                             /* the small map shows all of it */
     int easy;                             /* the story (easy.c) */
     int tiles;                            /* the build panel: 0 small, 1 big, 2 biggest */
@@ -192,6 +193,20 @@ int  who_gauge(uint32_t o, int i);
 void who_tell(uint32_t o, int i, char* to);          /* what a gauge means, and for this one */
 void dd_page(int on);                     /* 1 open, 0 shut, -1 the other */
 int  dd_page_on(void);
+void dd_tips(int on);                     /* the advice on this mission: the same */
+int  dd_tips_on(void);
+/* The page before a battle (setup.h, drawn by stone.h): what is on it, from the bottom up. */
+enum { W_PANEL, W_TITLE, W_LEATHER, W_SUNK, W_FIELD, W_BUTTON, W_TAB, W_GEM, W_PICTURE, W_GOLD, W_TEXT, W_RIGHT, W_LIST, W_ITEM };
+typedef struct { uint8_t kind, id, on, hot, lit; short x, y, w, h; char t[64]; } Wid;
+int  setup_on(void);
+const Wid* setup_wids(int* n);
+uint32_t build_pic(const char* name);     /* one of the game's pictures, loaded if need be; or 0 */
+int  state_peek(const char* path, const uint32_t* at, uint32_t* is, int n);
+void state_slot(int n, char* out);        /* the file of save state n */
+void state_want(int n);                   /* n: save it, -n: load it, at the main loop's next turn */
+void ui_say(const char* s);               /* the advisor, or the middle of the screen */
+extern char g_save_dir[];
+void opt_goals(int open);                 /* host.c */
 int  build_killer(void);                  /* whoever is chosen can kill an animal: a button for it */
 int  build_kill_on(void);
 int  build_kill_over(void);               /* under the pointer: 1 a cow, 2 a chicken of one's own */
@@ -253,7 +268,8 @@ void     sound_finish(void);
 void     sound_alarm(void);                /* the village is attacked */
 
 /* state.c */
-int      state_save(const char* path);
+int      state_save(const char* path, int little);   /* little: needs the same game files to be loaded */
+extern int state_other_files;             /* why the last load was refused */
 int      state_load(const char* path);    /* only from the main loop's PeekMessage */
 
 #define MEM_SHIMS \

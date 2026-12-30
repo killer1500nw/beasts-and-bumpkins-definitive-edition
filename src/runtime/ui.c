@@ -3,7 +3,7 @@
  *
  * Shortcuts: F a wheat field, H a peasant hut, C a chicken, G the game's speed
  * (+ and - too), Home or V the own village,
- * M a village man to be trained, again the next one,
+ * M a village man to be trained, again the next one, E a priest likewise,
  * 1 to 9 and 0 a group of villagers (see there),
  * Delete removes what is chosen (build.c),
  * the mouse's wheel or Page Up and Page Down how far out the map is seen from. And with the mouse the left button
@@ -25,7 +25,7 @@ void bb_net_click(void);
 
 /* ---- keys: seen where messages are, done at the main loop's next turn ---- */
 
-enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN, K_DELETE, K_PAGE, K_MAN, K_GUARD, K_ARMY };
+enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN, K_DELETE, K_PAGE, K_MAN, K_GUARD, K_ARMY, K_TIPS, K_PRIEST, K_WIZARD };
 static volatile LONG g_keys, g_wheel;
 
 void ui_wheel(int delta) { if (wasd_ok()) InterlockedExchangeAdd(&g_wheel, delta); }
@@ -34,7 +34,7 @@ void ui_key(const MSG* m) {
     static const struct { uint8_t vk, what; } k[] = {
         { 'F', K_WHEAT }, { 'H', K_HUT }, { 'C', K_CHICKEN }, { 'G', K_SPEED }, { VK_HOME, K_HOME }, { 'V', K_HOME },
         { VK_ADD, K_FASTER }, { VK_OEM_PLUS, K_FASTER }, { VK_SUBTRACT, K_SLOWER }, { VK_OEM_MINUS, K_SLOWER },
-        { VK_NEXT, K_OUT }, { VK_PRIOR, K_IN }, { VK_DELETE, K_DELETE }, { 'I', K_PAGE }, { 'M', K_MAN }, { 'T', K_GUARD } };
+        { VK_NEXT, K_OUT }, { VK_PRIOR, K_IN }, { VK_DELETE, K_DELETE }, { 'I', K_PAGE }, { 'M', K_MAN }, { 'T', K_GUARD }, { VK_F1, K_TIPS }, { 'E', K_PRIEST }, { 'R', K_WIZARD } };
     if (m->message == WM_KEYDOWN && m->wParam == 'A' && !(m->lParam & (1 << 30)) && wasd_ok() && (GetKeyState(VK_CONTROL) < 0 || MEM32(0x484738))) { InterlockedOr(&g_keys, 1 << K_ARMY); return; }
     if (m->message != WM_KEYDOWN || m->lParam & (1 << 30) || !wasd_ok() || GetKeyState(VK_CONTROL) < 0) return;
     for (int i = 0; i < (int)(sizeof k / sizeof k[0]); i++) if (m->wParam == k[i].vk) InterlockedOr(&g_keys, 1 << k[i].what);
@@ -46,6 +46,7 @@ static void line(const char* s) {        /* in the middle of the screen, as the 
     strcpy((char*)PTR(0x6033D8), s);
     guest(sub_0041E310, 0x5ECF38, 2, a);
 }
+void ui_say(const char* s) { line(s); }
 static void no(uint32_t text) { sound(0x4842E0); line(MEM32(text) ? (const char*)PTR(MEM32(text)) : ""); }
 /* ---- the royal advisor's own warnings, about the player's village ----
  * Wheat planted in spring is ripe in autumn, and a bakery makes bread of it: the
@@ -269,6 +270,36 @@ static void a_man(void) {
     sprintf(s, "Village man %d of %d", at, n);
     line(s);
 }
+/* A priest, who alone heals, cures and puts out fires, or a wizard. Again: the next one; twice
+ * quickly goes to him, as with a group. Else the view stays: it is on who needs him. */
+enum { PRIEST = 3, WIZARD = 9 };
+static void a_holy(int job) {
+    static DWORD when;
+    uint32_t best = 0, first = 0, was = 0;
+    char s[48];
+    int n = 0, at = 0;
+    if (!ME) return;
+#define HOLY(o) (MEM32(o) && !(MEM8((o) + 0x9D) & 0x10) && MEM8((o) + 0xD4) == 103 && MEM8((o) + 0xF4) == job && MEM8((o) + 0xF7) == MEM8(0x4843F0) \
+                 && (int16_t)MEM16((o) + 0xA0) > 0 && MEM8((o) + 0xF2) != 0x73 && !MEM32((o) + 0x28))
+    if (CHOSEN == 1 && MEM32(ME + 0x452) < 5000) was = object(MEM32(ME + 0x452));
+    if (was && !HOLY(was)) was = 0;
+    if (was && GetTickCount() - when < 500) { guest(sub_0041AD70, 0, 1, &was); when = 0; return; }
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (HOLY(o)) {
+        n++;
+        if (!first || o < first) first = o;
+        if (was && o > was && (!best || o < best)) best = o;
+    }
+    if (!n) { sound(0x4842E0); line(job == PRIEST ? "You have no priest. A church trains them" : "You have no wizard. A wizards guild trains them"); return; }
+    if (!best) best = first;
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (HOLY(o) && o <= best) at++;
+    MEM8(0x5C5B64) = 0; MEM8(0x5E4740) = 0;                   /* nothing to be built, no spell */
+    guest(sub_00427810, ME, 0, NULL);
+    uint32_t a[2] = { best, 1 };
+    guest(sub_00427560, ME, 2, a);
+    when = GetTickCount();
+    sprintf(s, "%s %d of %d", job == PRIEST ? "Priest" : "Wizard", at, n);
+    line(s);
+}
 /* A click on the bar's red number: all who go without food, or drink, are chosen, and
  * the map shows the worst off. Again: the next one, who comes first in the choice, so
  * that the face is theirs. The same people as the number counts (ddraw.c). */
@@ -376,7 +407,7 @@ void bb_group_stay(void) { RET(0, 0); }   /* the 1997 game went there with Shift
  * page gets two lines more: one begins Quick Play, for one player and so not there
  * while playing together, and after Load game one leads to pages of ours:
  * the ways to play together, who is there before a battle, and its options. */
-enum { MENU = 0x5CA308, LINE = 0x11C, TOGETHER = 0x40, LOBBY, OPTIONS, LANDS, QUICKS, MORE, SETTINGS, SETTINGS_END = SETTINGS + O_PAGES, INGAME = 5, SAVE_GAME = 2, QUICK = 1 };
+enum { MENU = 0x5CA308, LINE = 0x11C, TOGETHER = 0x40, LOBBY, QUICKS, SETTINGS, SETTINGS_END = SETTINGS + O_PAGES, INGAME = 5, SAVE_GAME = 2, QUICK = 1 };
 static volatile LONG g_ask;               /* 1 host a battle, 2 join, 3 leave, 4 host the story, 5 name the land: asked in the menu */
 static void line_in(uint32_t menu, int i) {
     memmove(PTR(menu + 0x11E + LINE * (i + 1)), PTR(menu + 0x11E + LINE * i), (size_t)LINE * (MEM32(menu + 0x16) - i));
@@ -405,34 +436,23 @@ static const struct { const char* ini; const char* name; int at, n, first; const
     { "age", "AGING", offsetof(BattleSet, age), 4, 0, { "NORMAL", "SLOWER", "VERY SLOW", "NOT AT ALL" } },
     { "beasts", "WILD BEASTS", offsetof(BattleSet, beasts), 4, 0, { "OFF", "LIGHT", "MEDIUM", "HEAVY" } } };
 enum { OPTS = sizeof k_option / sizeof k_option[0], WAY = 0, LAND = 2, WOOD = 8, NONE = 255 };
-/* What is on which page, from its first line on. */
-static const uint8_t k_battle[] = { 0, 1, 3, NONE }, k_more[] = { 4, 13, 5, 14, 16, 6, 15, 7, NONE }, k_lands[] = { LAND, 8, 9, 10, 11, 12, NONE };
-static const uint8_t* page_options(uint32_t page) { return page == OPTIONS ? k_battle : page == MORE ? k_more : k_lands; }
 
-/* Quick Play's own: whom one fights says who is there and on which side. */
+/* Quick Play's own. */
 static BattleSet g_alone;
-static int g_foes, g_named, g_alone_on;   /* the land's name was typed; the last battle was Quick Play */
-static const char* k_foes[] = { "ONE ENEMY", "TWO ENEMIES", "THREE ENEMIES", "TWO WHO ARE ALLIES", "THREE WHO ARE ALLIES", "TWO WITH AN ALLY" };
-enum { FOES = sizeof k_foes / sizeof k_foes[0] };
-static void foes_set(void) {
-    static const uint8_t n[FOES] = { 1, 2, 3, 2, 3, 3 }, way[FOES] = { B_FREE, B_FREE, B_FREE, B_TOGETHER, B_TOGETHER, B_TEAMS };
-    g_alone.way = way[g_foes]; g_alone.who[0] = B_PERSON;
-    for (int p = 0; p < 4; p++) { if (p) g_alone.who[p] = p <= n[g_foes] ? B_COMPUTER : B_CLOSED; g_alone.team[p] = p > 1; }
-    battle_teams(&g_alone);
-}
+static int g_named, g_alone_on;           /* the land's name was typed; the last battle was Quick Play */
 BattleSet* ui_quick_set(void) { return &g_alone; }
 static BattleSet* the_set(void) { return net_on ? net_set() : &g_alone; }
 static const char* section(void) { return net_on ? "battle" : "quick"; }
 static uint8_t* option(int i) { return (uint8_t*)the_set() + k_option[i].at; }
 static void new_land(void) { g_named = 0; battle_new_name(the_set()->map); }
 const char* ui_map(void) { return the_set()->map; }
-static void remembered(void) {             /* the last one's options */
+static void remembered(int fresh) {        /* the last one's options, or the first ones */
     BattleSet* s = the_set();
     for (int i = 0; i < OPTS; i++) {
         int first = !net_on && !strcmp(k_option[i].ini, "gold") ? 2 : !net_on && !strcmp(k_option[i].ini, "fog") ? 0 : k_option[i].first;
-        int v = present_ini_int(section(), k_option[i].ini, first);
+        int v = fresh ? first : present_ini_int(section(), k_option[i].ini, first);
         *option(i) = (uint8_t)(v < 0 || v >= k_option[i].n ? first : v);
-        if (i == LAND) { int o = present_ini_int(section(), "wood", -1); if (o < 0) { battle_amounts(s); for (int k = WOOD; k < WOOD + 3; k++) present_ini_set_int(section(), k_option[k].ini, *option(k)); } }
+        if (i == LAND) { int o = fresh ? -1 : present_ini_int(section(), "wood", -1); if (o < 0) { battle_amounts(s); for (int k = WOOD; k < WOOD + 3; k++) present_ini_set_int(section(), k_option[k].ini, *option(k)); } }
     }
     if (g_battle_test) {
         const char* t = g_battle_test;
@@ -448,22 +468,34 @@ static void remembered(void) {             /* the last one's options */
     }
     if (!g_named || !s->map[0]) new_land();
 }
-static void battle_remembered(void) {
+/* Who is there and on which side. Quick Play had one line for both before: "foes". */
+static void setup_who(int fresh) {
+    BattleSet* s = the_set();
     char key[8];
-    for (int p = 1; p < 4; p++) {
+    int foes = fresh || net_on ? 0 : present_ini_int("quick", "foes", 0);
+    static const uint8_t n[6] = { 1, 2, 3, 2, 3, 3 }, way[6] = { B_FREE, B_FREE, B_FREE, B_TOGETHER, B_TOGETHER, B_TEAMS };
+    if (foes < 0 || foes > 5) foes = 0;
+    if (!net_on && !fresh && !g_battle_test && present_ini_int("quick", "who2", -1) < 0) s->way = way[foes], present_ini_set_int("quick", "way", s->way);
+    for (int p = 0; p < 4; p++) {
+        int first = !p ? B_PERSON : net_on ? B_OPEN : p <= n[foes] ? B_COMPUTER : B_CLOSED, side = net_on ? p & 1 : p > 1;
         sprintf(key, "who%d", p + 1);
-        int v = present_ini_int("battle", key, B_OPEN);
-        net_set()->who[p] = (uint8_t)(v < 0 || v > B_CLOSED ? B_OPEN : v);
+        int v = fresh || !p ? first : present_ini_int(section(), key, first);
+        s->who[p] = (uint8_t)(p && (v < (net_on ? B_OPEN : B_COMPUTER) || v > B_CLOSED) ? first : v);
+        if (p) present_ini_set_int(section(), key, s->who[p]);
+        sprintf(key, "team%d", p + 1);
+        s->team[p] = (uint8_t)(fresh ? side : present_ini_int(section(), key, side) & 1);
+        if (fresh) present_ini_set_int(section(), key, s->team[p]);
     }
-    net_set()->who[0] = B_PERSON;
-    for (int p = 0; p < 4; p++) net_set()->team[p] = (uint8_t)(p & 1);
-    remembered();
 }
+static void setup_first(void) {            /* all as at first; the land keeps its name */
+    remembered(1);
+    for (int i = 0; i < OPTS; i++) present_ini_set_int(section(), k_option[i].ini, *option(i));
+    setup_who(1);
+}
+static void battle_remembered(void) { setup_who(0); remembered(0); }
 static void quick_remembered(void) {
-    g_foes = present_ini_int("quick", "foes", 0);
-    if (g_foes < 0 || g_foes >= FOES) g_foes = 0;
-    remembered();
-    if (g_battle_test) battle_teams(&g_alone); else foes_set();
+    remembered(0);
+    if (g_battle_test) battle_teams(&g_alone); else setup_who(0);
 }
 void ui_map_used(void) {
     g_alone_on = !net_on;
@@ -481,44 +513,20 @@ void ui_map_name(const char* s) {
 }
 /* The land to come, drawn again only when something of it changed. */
 const uint32_t* ui_picture(void) {
-    static uint32_t pic[PICTURE_W * PICTURE_H], me = 9;
+    static uint32_t pic[PICTURE_W * PICTURE_H];
+    static int had;
     static BattleSet was;
-    uint32_t page = MEM32(MENU + 6), i = net_on ? (uint32_t)net_my_seat() : 0;
-    if (MEM32(G_MODE) != 1 || !MEM32(MENU) || page < LOBBY || page > MORE || (net_on && net_lobby() != 1)) return NULL;
+    uint32_t page = MEM32(MENU + 6);
+    if (MEM32(G_MODE) != 1 || !MEM32(MENU) || page < LOBBY || page > QUICKS || (net_on && net_lobby() != 1)) return NULL;
     BattleSet s = *the_set();
     if (net_on) for (int p = 0; p < 4; p++) if (*net_seat(p)) s.who[p] = B_PERSON;
-    if (me == i && !memcmp(&s, &was, sizeof s)) return pic;
-    was = s; me = i;
-    battle_picture(&s, i, pic);
+    if (had && !memcmp(&s, &was, sizeof s)) return pic;
+    was = s; had = 1;
+    battle_picture(&s, pic);
     return pic;
 }
-static void village_text(int p, char* s) {
-    const BattleSet* b = net_set();
-    static const char* who[4] = { "OPEN", "COMPUTER", "NOBODY", "OPEN" };
-    char name[24];
-    static const char* nth[4] = { "FIRST", "SECOND", "THIRD", "FOURTH" };
-    int n = 0;
-    for (const char* c = net_seat(p); *c; c++) if (isalpha((uint8_t)*c) || (*c == ' ' && n)) name[n++] = (char)toupper((uint8_t)*c);
-    name[n] = 0;
-    if (!n) strcpy(name, *net_seat(p) ? "A FRIEND" : who[b->who[p]]);
-    sprintf(s, "%s  %s", nth[p], name);
-    if (b->who[p] != B_CLOSED && b->way == B_TEAMS) strcat(s, b->team[p] ? "  TEAM TWO" : "  TEAM ONE");
-}
-/* A village's line: open, the computer's, nobody's; with two teams the side too. */
-static void village_next(int p) {
-    BattleSet* b = net_set();
-    int teams = b->way == B_TEAMS;
-    if (*net_seat(p)) { if (!teams) return; b->team[p] ^= 1; }
-    else if (teams && b->who[p] != B_CLOSED && !b->team[p]) b->team[p] = 1;
-    else { b->team[p] = 0; b->who[p] = b->who[p] == B_COMPUTER ? B_CLOSED : b->who[p] == B_CLOSED ? B_OPEN : B_COMPUTER; }
-    char key[8];
-    sprintf(key, "who%d", p + 1);
-    if (p) present_ini_set_int("battle", key, b->who[p]);
-    net_set_changed();
-}
-static void option_text(int i, char* s) { sprintf(s, "%s  %s", k_option[i].name, k_option[i].is[*option(i) < k_option[i].n ? *option(i) : 0]); }
-static void option_next(int i) {
-    *option(i) = (uint8_t)((*option(i) + 1) % k_option[i].n);
+static void option_set(int i, int v) {
+    *option(i) = (uint8_t)v;
     if (i == LAND) { battle_amounts(the_set()); for (int k = WOOD; k < WOOD + 3; k++) present_ini_set_int(section(), k_option[k].ini, *option(k)); }
     present_ini_set_int(section(), k_option[i].ini, *option(i));
     net_set_changed();
@@ -541,13 +549,137 @@ static void settings_page(uint32_t menu, int page) {
     MEM32(menu + 0x16) = (uint32_t)++n;
     if ((int)MEM32(menu + 0xA) >= n) MEM32(menu + 0xA) = 0;
 }
+static void page_go(uint32_t page) { guest(sub_0041F7A0, MENU, 1, &page); }
+/* ---- Load game: one list of all that was saved ----
+ * The game's own saves (savegam0.sav on, ten with the names one gave them) and
+ * the save states (F5, F10), the newest first. The game's own page is made
+ * first, for its names and its heading, and one of its saves is loaded by it. */
+enum { LOAD_INGAME = 8, SAVE_INGAME = 9, LOAD_TITLE = 13, OWN = 10, STATES = 9, ROWS = 10 };
+typedef struct { int state, slot; FILETIME when; char text[80]; } Saved;
+static Saved g_saved[OWN + STATES];
+static int g_nsaved, g_from, g_turn_over, g_list;      /* g_list: the list is what the page shows */
+static uint64_t moment(const FILETIME* t) { return (uint64_t)t->dwHighDateTime << 32 | t->dwLowDateTime; }
+static int newer(const void* a, const void* b) { uint64_t x = moment(&((const Saved*)a)->when), y = moment(&((const Saved*)b)->when); return x < y ? 1 : x > y ? -1 : 0; }
+static int when_was(const char* path, FILETIME* t) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &d) || d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) return 0;
+    *t = d.ftLastWriteTime;
+    return 1;
+}
+static void state_what(int n, const char* path, FILETIME t, char* s) {       /* remembered: a state is large */
+    static struct { FILETIME t; int known; char s[40]; } is[STATES + 1];
+    if (!is[n].known || moment(&is[n].t) != moment(&t)) {
+        const uint32_t at[3] = { 0x5E5CC3, G_MODE, 0x554FBC + 0xD00 * 4 + 0x3C };     /* the last: a battle's or Quick Play's mark */
+        uint32_t v[3];
+        is[n].t = t; is[n].known = 1;
+        if (!state_peek(path, at, v, 3)) strcpy(is[n].s, "OTHER VERSION");
+        else if (v[1] != 2) strcpy(is[n].s, "MENU");
+        else if (v[2] == 0x33544142 || v[2] == 0x32544142 || v[2] == 0x594C5051) strcpy(is[n].s, "BATTLE");
+        else if ((v[0] & 255) >= 1 && (v[0] & 255) <= 30) sprintf(is[n].s, "MISSION %u", v[0] & 255);
+        else strcpy(is[n].s, "BATTLE");
+    }
+    strcpy(s, is[n].s);
+}
+static void saved_find(uint32_t menu) {
+    char path[MAX_PATH], what[40];
+    g_nsaved = 0;
+    for (int i = 0; i < OWN + STATES; i++) {
+        Saved* q = &g_saved[g_nsaved];
+        FILETIME lt;
+        SYSTEMTIME d;
+        q->state = i >= OWN; q->slot = q->state ? i - OWN + 1 : i;
+        if (q->state) state_slot(q->slot, path); else _snprintf(path, sizeof path - 1, "%ssavegam%d.sav", g_save_dir, i), path[sizeof path - 1] = 0;
+        if (!when_was(path, &q->when)) continue;
+        FileTimeToLocalFileTime(&q->when, &lt); FileTimeToSystemTime(&lt, &d);
+        if (q->state) { state_what(q->slot, path, q->when, what); sprintf(q->text, "STATE %d  %s", q->slot, what); }
+        else { sprintf(q->text, "%.40s", (const char*)PTR(menu + 0x122 + LINE * i)); }
+        sprintf(q->text + strlen(q->text), "   %02d.%02d  %02d:%02d", d.wDay, d.wMonth, d.wHour, d.wMinute);
+        g_nsaved++;
+    }
+    qsort(g_saved, (size_t)g_nsaved, sizeof g_saved[0], newer);
+}
+static void load_page(uint32_t menu) {
+    int last = (int)MEM32(menu + 0x16) - 1, n = 0;
+    uint8_t row[LINE], back[LINE];
+    if (last != OWN) return;                                  /* not as we know it: the game's own */
+    saved_find(menu);
+    if (!g_turn_over || g_from >= g_nsaved) g_from = 0;
+    g_turn_over = 0;
+    memcpy(row, PTR(menu + 0x11E), LINE); memcpy(back, PTR(menu + 0x11E + LINE * last), LINE); *(uint32_t*)(row + 0x118) = 1;
+    int more = g_nsaved > ROWS, show = more ? ROWS - 1 : ROWS;
+    for (int i = g_from; i < g_nsaved && n < show; i++, n++) { memcpy(PTR(menu + 0x11E + LINE * n), row, LINE); line_text(menu, n, g_saved[i].text); }
+    if (more) { memcpy(PTR(menu + 0x11E + LINE * n), row, LINE); line_text(menu, n++, g_from + show < g_nsaved ? "OLDER" : "NEWEST"); }
+    memcpy(PTR(menu + 0x11E + LINE * n), back, LINE);
+    MEM32(menu + 0x16) = (uint32_t)++n;
+    MEM32(menu + 0xA) = 0;
+    g_list = 1;
+}
+static void load_pick(uint32_t menu, uint32_t page, int i, int last) {
+    int more = g_nsaved > ROWS, show = more ? ROWS - 1 : ROWS;
+    if (i < last && !(more && i == last - 1) && g_from + i < g_nsaved && !g_saved[g_from + i].state) {       /* as if its own line had been chosen */
+        g_list = 0;
+        MEM32(menu + 0xA) = (uint32_t)g_saved[g_from + i].slot;
+        MEM32(menu + 0x16) = OWN + 1;
+        sub_0041F810();
+        return;
+    }
+    if (i >= last) { g_list = 0; sub_0041F810(); return; }    /* back */
+    g_esp += 4;
+    if (more && i == last - 1) { g_from = g_from + show < g_nsaved ? g_from + show : 0; g_turn_over = 1; g_list = 0; page_go(page); return; }
+    if (g_from + i < g_nsaved) state_want(-g_saved[g_from + i].slot);
+}
+/* ---- Save game: the nine save states, as in that list ----
+ * One click saves into an empty one and the game goes on; one that is used asks
+ * for a second click. The last line is the game's own page, with its ten saves
+ * that one gives a name to. */
+static int g_sure, g_own_save;            /* the state to be replaced, asked for once; the game's own page was asked for */
+static void save_page(uint32_t menu) {
+    char path[MAX_PATH], what[40], s[96];
+    int last = (int)MEM32(menu + 0x16) - 1, n = 0;
+    uint8_t row[LINE], back[LINE];
+    if (last != OWN) return;
+    memcpy(row, PTR(menu + 0x11E), LINE); memcpy(back, PTR(menu + 0x11E + LINE * last), LINE); *(uint32_t*)(row + 0x118) = 1;
+    for (; n < STATES; n++) {
+        FILETIME t, lt;
+        SYSTEMTIME d;
+        state_slot(n + 1, path);
+        if (g_sure == n + 1) sprintf(s, "REPLACE STATE %d   CLICK AGAIN", n + 1);
+        else if (!when_was(path, &t)) sprintf(s, "STATE %d  EMPTY", n + 1);
+        else {
+            FileTimeToLocalFileTime(&t, &lt); FileTimeToSystemTime(&lt, &d);
+            state_what(n + 1, path, t, what);
+            sprintf(s, "STATE %d  %s   %02d.%02d  %02d:%02d", n + 1, what, d.wDay, d.wMonth, d.wHour, d.wMinute);
+        }
+        memcpy(PTR(menu + 0x11E + LINE * n), row, LINE); line_text(menu, n, s);
+    }
+    memcpy(PTR(menu + 0x11E + LINE * n), row, LINE); line_text(menu, n++, "SAVE WITH A NAME");
+    memcpy(PTR(menu + 0x11E + LINE * n), back, LINE);
+    MEM32(menu + 0x16) = (uint32_t)++n;
+    MEM32(menu + 0xA) = 0;
+    g_list = 1;
+}
+static void save_pick(uint32_t menu, int i, int last) {
+    char path[MAX_PATH];
+    FILETIME t;
+    int sure = g_sure;
+    g_list = 0; g_sure = 0;
+    if (i >= last) { sub_0041F810(); return; }                /* back */
+    g_esp += 4;
+    if (i == STATES) { g_own_save = 1; page_go(SAVE_INGAME); return; }
+    state_slot(i + 1, path);
+    if (when_was(path, &t) && sure != i + 1) { g_sure = i + 1; page_go(SAVE_INGAME); MEM32(menu + 0xA) = (uint32_t)i; return; }
+    guest(sub_00403190, 0, 0, NULL);                          /* as CONTINUE does: the menu is not to be in the state */
+    guest(sub_0041FFC0, MENU, 1, &(uint32_t){ 0 });
+    state_want(i + 1);
+}
 void bb_menu_page(void) {
     uint32_t menu = g_ecx;
     int page = (int)ARG(0), n = 0;
     if (page == TOGETHER && net_on) page = LOBBY;
-    if ((page == LOBBY || page == OPTIONS) && !net_on) page = TOGETHER;
+    if (page == LOBBY && !net_on) page = TOGETHER;
     if (page == QUICKS && net_on) page = LOBBY;
     if (page >= TOGETHER) ARG(0) = 1;                          /* lines like its own */
+    g_list = 0;
     sub_0041ED10();
     if (page == 1) {
         g_quick = !net_on;
@@ -556,50 +688,36 @@ void bb_menu_page(void) {
         line_in(menu, 3 + g_quick); line_text(menu, 3 + g_quick, "OPTIONS");
         return;
     }
-    if (page == INGAME) { line_in(menu, SAVE_GAME + 1); line_text(menu, SAVE_GAME + 1, "OPTIONS"); return; }
+    if ((page == LOAD_INGAME || page == LOAD_TITLE) && net_on != NET_JOIN) { load_page(menu); return; }
+    if (page == SAVE_INGAME && !g_own_save) { save_page(menu); return; }
+    if (page == INGAME) { g_own_save = g_sure = 0; line_in(menu, SAVE_GAME + 1); line_text(menu, SAVE_GAME + 1, "OPTIONS"); return; }
     if (page < TOGETHER) return;
-    char s[80];
     if (page >= SETTINGS) { settings_page(menu, page); return; }
-    int host = net_on == NET_HOST, lobby = net_lobby();
-    if (page == TOGETHER) {
-        line_text(menu, n++, "BATTLE"); line_text(menu, n++, "CO OP STORY"); line_text(menu, n++, "JOIN A GAME"); line_text(menu, n++, "BACK");
-    } else if (page == LOBBY) {
-        if (lobby == 1) {
-            for (int p = 0; p < 4; p++) { village_text(p, s); line_text(menu, n++, s); }
-            line_text(menu, n++, host ? "OPTIONS" : "SEE THE OPTIONS");
-            line_text(menu, n++, host ? "THE LAND" : "SEE THE LAND");
-            if (host) line_text(menu, n++, "START THE BATTLE");
-        } else if (host) {
-            strcpy(s, "WITH YOU "); for (int p = 1; p < 4; p++) if (*net_seat(p)) sprintf(s + strlen(s), " %.16s", net_seat(p));
-            for (char* c = s; *c; c++) *c = (char)toupper((uint8_t)*c);
-            line_text(menu, n++, s[9] ? s : "NOW BEGIN OR LOAD A GAME");
-        } else line_text(menu, n++, lobby == 2 ? "WAITING FOR THE HOST" : "JOINING");
-        line_text(menu, n++, host ? "STOP HOSTING" : "LEAVE THE GAME");
-        if (host && lobby != 1) line_text(menu, n++, "BACK");
-    } else if (page == QUICKS) {
-        line_text(menu, n++, "START THE BATTLE");
-        sprintf(s, "FIGHT  %s", k_foes[g_foes]); line_text(menu, n++, s);
-        for (int i = 1; i < 4; i += 2) { option_text(i, s); line_text(menu, n++, s); }
-        line_text(menu, n++, "THE LAND"); line_text(menu, n++, "MORE OPTIONS"); line_text(menu, n++, "BACK");
-    } else {
-        if (page == LANDS) {
-            sprintf(s, "CALLED  %s", the_set()->map); line_text(menu, n++, s);
-            if (net_on != NET_JOIN) line_text(menu, n++, "TYPE ITS NAME");
-        }
-        for (const uint8_t* o = page_options((uint32_t)page); *o != NONE; o++) { option_text(*o, s); line_text(menu, n++, s); }
-        if (page == OPTIONS) line_text(menu, n++, "MORE OPTIONS");
-        line_text(menu, n++, "BACK");
-    }
+    line_text(menu, 0, " ");                                  /* setup.h has the page */
+    MEM32(menu + 0x11E) = 0; MEM32(menu + 0x11E + 0x118) = 1;
     MEM32(menu + 6) = (uint32_t)page;
-    MEM32(menu + 0x16) = (uint32_t)n;
-    for (int i = 0; i < n; i++) { memset(PTR(menu + 0x11E + LINE * i), 0, 4); }
-    if ((int)MEM32(menu + 0xA) >= n) MEM32(menu + 0xA) = 0;
+    MEM32(menu + 0x16) = 1; MEM32(menu + 0xA) = 0;
 }
+#include "setup.h"
 uint32_t ui_title_page(void) { return net_on == NET_JOIN || (net_on && net_mode() == NET_BATTLE) ? LOBBY : !net_on && battle_on() && g_alone_on ? QUICKS : 1; }
-static void page_go(uint32_t page) { guest(sub_0041F7A0, MENU, 1, &page); }
 void bb_menu_pick(void) {
     uint32_t menu = g_ecx, page = MEM32(menu + 6), at = 2 + g_quick;
-    int i = (int)MEM32(menu + 0xA), last = (int)MEM32(menu + 0x16) - 1, host = net_on == NET_HOST;
+    int i = (int)MEM32(menu + 0xA), last = (int)MEM32(menu + 0x16) - 1;
+    if (setup_on()) {                                         /* the mouse, where it is; keys come another way (setup_msg) */
+        int x = (int)MEM32(g_esp + 12), y = (int)MEM32(g_esp + 16);
+        g_esp += 4;
+        if (g_cur_func == 0x0041EC60) setup_click(x, y);
+        return;
+    }
+    if (g_list && (page == LOAD_INGAME || page == LOAD_TITLE || page == SAVE_INGAME)) {
+        if (g_cur_func == 0x0041EC60) {                   /* the mouse, beside the lines */
+            int x = (int)MEM32(g_esp + 12), y = (int)MEM32(g_esp + 16);     /* the return address is still there */
+            uint32_t r = menu + 0x11E + LINE * (uint32_t)i + 0x104;
+            if (x < (int)MEM32(r) || y < (int)MEM32(r + 4) || x > (int)MEM32(r + 8) || y > (int)MEM32(r + 12)) { g_esp += 4; return; }
+        }
+        if (page == SAVE_INGAME) save_pick(menu, i, last); else load_pick(menu, page, i, last);
+        return;
+    }
     if (page == 1 && g_quick && i == QUICK) { quick_remembered(); page_go(QUICKS); g_esp += 4; return; }
     if (page == 1 && i == 0) quick_forget();
     if ((page == 1 && i == (int)at + 1) || (page == INGAME && i == SAVE_GAME + 1)) { page_go(SETTINGS); g_esp += 4; return; }
@@ -618,40 +736,25 @@ void bb_menu_pick(void) {
         else { options_step((int)page - SETTINGS, i, 1, 1); page_go(page); }
         return;
     }
-    if (page == 1) page_go(TOGETHER);
-    else if (page == TOGETHER) {
-        if (i == last) page_go(1);
-        else InterlockedExchange(&g_ask, i == 0 ? 1 : i == 1 ? 4 : 2);
-    } else if (page == LOBBY && net_lobby() == 1) {
-        if (i < 4) { if (host) { village_next(i); page_go(LOBBY); } }
-        else if (i == 4) page_go(OPTIONS);
-        else if (i == 5) page_go(LANDS);
-        else if (i == last) InterlockedExchange(&g_ask, 3);
-        else net_start();
-    } else if (page == LOBBY) {
-        if (host && i == last) page_go(1);
-        else if (i == 1) InterlockedExchange(&g_ask, 3);
-    } else if (page == QUICKS) {
-        if (i == last) { page_go(1); return; }
-        if (i == 0) { quick_start(); return; }
-        if (i == 4 || i == 5) { page_go(i == 4 ? LANDS : MORE); return; }
-        if (i == 1) { g_foes = (g_foes + 1) % FOES; present_ini_set_int("quick", "foes", g_foes); foes_set(); }
-        else option_next(i == 2 ? 1 : 3);
-        page_go(QUICKS);
-    } else if (i == last) page_go(!net_on ? QUICKS : page == MORE ? OPTIONS : LOBBY);
-    else if (page == OPTIONS && i == last - 1) page_go(MORE);
-    else if (host || !net_on) {
-        if (page == LANDS && i == 0) { new_land(); net_set_changed(); }
-        else if (page == LANDS && i == 1) { InterlockedExchange(&g_ask, 5); return; }
-        else option_next(page_options(page)[page == LANDS ? i - 2 : i]);
-        page_go(page);
-    }
+    page_go(TOGETHER);
 }
 /* Asked between two turns of the game, as the F10 menu's commands are. */
 int ui_options(void) { uint32_t p = MEM32(MENU + 6); return MEM32(MENU) && p >= SETTINGS && p < SETTINGS_END; }
 void ui_page_fresh(void) { InterlockedExchange(&g_fresh, 1); }
 static volatile LONG g_turn;              /* the wheel, in its own parts */
+/* Escape with the tips open shuts them; the menu is for the next press, not for this one held down. */
+static int tips_escape(const MSG* m) {
+    static int held;
+    if ((m->message != WM_KEYDOWN && m->message != WM_KEYUP) || m->wParam != VK_ESCAPE) return 0;
+    if (m->message == WM_KEYUP) { int was = held; held = 0; return was; }
+    if (held && m->lParam & (1 << 30)) return 1;
+    held = MEM32(G_MODE) == 2 && !MEM32(MENU) && dd_tips_on();
+    if (held) dd_tips(0);
+    return held;
+}
 int ui_step(const MSG* m) {
+    if (tips_escape(m)) return 1;
+    if (setup_msg(m)) return 1;
     if (!ui_options()) return 0;
     if (m->message == WM_MOUSEWHEEL) InterlockedExchangeAdd(&g_turn, GET_WHEEL_DELTA_WPARAM(m->wParam));
     else if (m->message == WM_RBUTTONDOWN || m->message == WM_RBUTTONDBLCLK) InterlockedExchangeAdd(&g_turn, -WHEEL_DELTA);
@@ -700,6 +803,7 @@ static void menu_tick(void) {
 void ui_tick(int x, int y) {
     options_tick();
     menu_tick();
+    setup_tick(x, y);
     quick_tick();
     if (!net_on && ME && MEM32(G_MODE) == 2) for (int g = 0; g < GROUPS; g++) if (SIZE(g) > 32) { ui_groups_clean(); break; }    /* a save from before */
     LONG turn = g_wheel / WHEEL_DELTA;       /* a fine wheel sends less than a notch at a time */
@@ -717,7 +821,10 @@ void ui_tick(int x, int y) {
     if (k & 1 << K_HUT && map) place(0x71, "Peasant huts can not be built yet");
     if (k & 1 << K_CHICKEN && map) place(0x6F, "Chickens can not be bought yet");
     if (k & 1 << K_PAGE && map) dd_page(-1);
+    if (k & 1 << K_TIPS && map) dd_tips(-1);
     if (k & 1 << K_MAN && map) a_man();
+    if (k & 1 << K_PRIEST && map) a_holy(PRIEST);
+    if (k & 1 << K_WIZARD && map) a_holy(WIZARD);
     if (k & 1 << K_ARMY && map) army();
     if (k & 1 << K_GUARD && map) guard();
     if (k & 1 << K_DELETE && map) build_delete();
@@ -804,7 +911,8 @@ static void spell_right(int x, int y) {
     guest(sub_0041B5D0, 0x6B0858, 3, a);   /* too far, or no room there: it says so and stays chosen */
 }
 void bb_right_down(void) {
-    g_closed = MEM32(0x640CE8) != 0 || dd_page_on();
+    g_closed = MEM32(0x640CE8) != 0 || dd_page_on() || dd_tips_on();
+    if (dd_tips_on()) { dd_tips(0); RET(0, 0); return; }
     if (dd_page_on()) { dd_page(0); RET(0, 0); return; }
     sub_0041C490();
 }

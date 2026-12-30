@@ -14,6 +14,8 @@
  */
 #define CINTERFACE
 #include "bb.h"
+#include "battle.h"
+#include "goals.h"
 #include "net.h"
 #include <mmsystem.h>
 #include <ddraw.h>
@@ -467,7 +469,7 @@ static void again(uint32_t* was, uint32_t* left, const uint32_t* now) {      /* 
  * and the letters with it. So what is under them is kept, and put back before
  * the game draws again. */
 typedef struct { uint8_t *bits, *px; int x, y, w, h, pitch, size; } Under;
-static Under g_under[2][2];              /* the news, the white lines; on each of the two pictures it draws in turn */
+static Under g_under[3][2];              /* the news, the white lines, the objective; on each of the two pictures it draws in turn */
 static void under_keep(int i, int x0, int y0, int x1, int y1) {
     Surface* s = g_primary ? g_primary->back : NULL;
     if (!s || s->bpp != 8) return;
@@ -491,7 +493,7 @@ static void under_keep(int i, int x0, int y0, int x1, int y1) {
  * next has just got back what was under the pointer, letters and all: so that
  * one is cleaned a second time. */
 static void under_back(void) {
-    for (int i = 1; i >= 0; i--) for (int k = 0; k < 2; k++) {
+    for (int i = 2; i >= 0; i--) for (int k = 0; k < 2; k++) {
         Under* u = &g_under[i][k];
         uint8_t* to = u->bits;
         int next = g_primary && (!g_primary->back || to == g_primary->back->bits);
@@ -717,6 +719,8 @@ static void kill_draw(int x, int y, int which) {      /* a button like the other
  * the gauges and the cloud are the villager's, and its window shows the place. */
 enum { PAGE_W = 640, PAGE_TOP = 29, PAGE_Y = 31 };
 static struct { int on, again_; uint32_t who; uint8_t view[276 * 200]; int have; } g_page;
+static struct { int on, held; } g_tips;
+int dd_tips_on(void) { return g_tips.on; }
 static int page_on(void) { return g_page.on; }
 int dd_page_on(void) { return g_page.on; }
 void dd_page(int on) {
@@ -899,6 +903,10 @@ static void page_draw(void) {
     }
     again(was, &left, at);
 }
+static void goals_draw(void);
+static void tips_draw(void);
+static int goals_click(int x, int y);
+static int goals_over(int x, int y);
 void bb_jobs_draw(void) {
     static uint32_t was[4], left;         /* where they were: that much of the map is to be drawn again */
     static uint32_t was2[4], left2, was3[4], left3;
@@ -929,12 +937,15 @@ void bb_jobs_draw(void) {
         again(was2, &left2, at);
     }
     else again(was2, &left2, NULL);
+    goals_draw();
     page_draw();
+    tips_draw();
     if (ours && g_draw.on) draw_end();
     g_esp += 4;
 }
 /* A click on the face, or on a button beside it. */
 void bb_face_click(void) {
+    if (goals_click((int)ARG(0), (int)ARG(1))) { uint32_t snd = MEM32(0x4842D8); guest(sub_00415860, 0, 1, &snd); MEM8(0x5C5B64) = 0; RET(1, 2); return; }
     if (page_on() && (int)ARG(1) >= PAGE_Y) { uint32_t snd = MEM32(0x4842D8); dd_page(0); guest(sub_00415860, 0, 1, &snd); MEM8(0x5C5B64) = 0; RET(1, 2); return; }
     int answer = reply_at((int)ARG(0), (int)ARG(1));
     if (answer >= 0) {
@@ -969,6 +980,8 @@ void bb_face_click(void) {
 }
 /* The hints: of the spells' wheel and of these buttons. */
 void bb_wheel_hint(void) {
+    int goal = goals_over((int)ARG(0), (int)ARG(1));
+    if (goal) { strcpy((char*)PTR(ARG(2)), ""); RET(1, 3); return; }
     if (page_on() && (int)ARG(1) >= PAGE_Y) { *(char*)PTR(ARG(2)) = 0; RET(1, 3); return; }
     static const char* say[] = { "yes", "no", "write back" };
     int answer = reply_at((int)ARG(0), (int)ARG(1));
@@ -992,7 +1005,7 @@ void bb_wheel_hint(void) {
 /* Is this point on something that lies over the map? */
 int dd_over(int x, int y) {
     int n, w = (int)MEM32(G_WIDTH), up = face_up();
-    if (page_on() && y >= PAGE_Y) return 1;
+    if ((page_on() && y >= PAGE_Y) || goals_over(x, y)) return 1;
     jobs_of(&n);
     if (y < LOW_H || y >= (int)bb_panel_y((uint32_t)x) || job_at(x, y) >= 0 || tab_at(x, y) >= 0 || reply_at(x, y) >= 0) return 1;
     if (MEM32(FACE + 0x20) && x >= (int)(MEM32(FACE) + bb_extra) && y >= (int)MEM32(FACE + 4) - up) return 1;
@@ -1180,9 +1193,9 @@ static void stone(int x, int y, int w, int h) {
 }
 static void words(int x, int y, const char* t, uint8_t c) {                 /* capitals of 5 by 7 */
     static const struct { char c; uint8_t row[7]; } font[] = { { 'E', { 31,16,16,30,16,16,31 } }, { 'G', { 14,17,16,23,17,17,14 } }, { 'H', { 17,17,17,31,17,17,17 } },
-        { 'I', { 14,4,4,4,4,4,14 } }, { 'N', { 17,25,21,21,19,17,17 } }, { 'R', { 30,17,17,30,20,18,17 } }, { 'S', { 15,16,16,14,1,1,30 } }, { 'T', { 31,4,4,4,4,4,4 } }, { 'U', { 17,17,17,17,17,17,14 } } };
+        { 'I', { 14,4,4,4,4,4,14 } }, { 'N', { 17,25,21,21,19,17,17 } }, { 'P', { 30,17,17,30,16,16,16 } }, { 'R', { 30,17,17,30,20,18,17 } }, { 'S', { 15,16,16,14,1,1,30 } }, { 'T', { 31,4,4,4,4,4,4 } }, { 'U', { 17,17,17,17,17,17,14 } } };
     Surface* s = g_draw.s;
-    for (; *t; t++, x += 6) for (int i = 0; i < 9; i++) if (font[i].c == *t)
+    for (; *t; t++, x += 6) for (int i = 0; i < 10; i++) if (font[i].c == *t)
         for (int v = 0; v < 7; v++) for (int u = 0; u < 5; u++) if (font[i].row[v] >> (4 - u) & 1) s->bits[(y + v) * s->pitch + x + u] = c;
 }
 /* How well the village has eaten or drunk, 0 to 255 as on a villager's own page, and which of the two. */
@@ -1324,8 +1337,25 @@ static int needy_at(int x, int y) {
     }
     return -1;
 }
+/* The button for the advice, right of the one that saves: only in the story. */
+enum { TIPS_X = TOOL_X + TOOL_W + 4, TIPS_W = 34 };
+static int tips_left(void) { return goals_mission() ? TIPS_X + TIPS_W : TOOL_X + TOOL_W; }
+static int tips_at(int x, int y) { return bb_up && goals_mission() && x >= TIPS_X && x < TIPS_X + TIPS_W && y >= TOOL_Y && y < TOOL_Y + TOOL_H; }
+static void tips_button(void) {
+    Surface* s = g_draw.s;
+    int on = g_tips.on;                                    /* like the ones beside it: sunk in the stone, round at the corners */
+    uint8_t dark = nearest(18, 16, 26), light = nearest(168, 166, 190), low = nearest(70, 68, 88), in = on ? nearest(74, 60, 46) : nearest(40, 36, 50), gold = nearest(250, 180, 60);
+    for (int y = 0; y < TOOL_H; y++) for (int x = 0; x < TIPS_W; x++) {
+        int r = TOOL_H - 1 - y, q = TIPS_W - 1 - x, e = min(min(x, q), min(y, r)), c = min(x, q) + min(y, r) - 2;
+        if (c < e) e = c;
+        if (e >= 0) s->bits[(TOOL_Y + y) * s->pitch + TIPS_X + x] = e == 0 ? dark : e == 1 ? (x < q - 14 && y <= r) || y == 1 || x == 1 ? light : low : e == 2 ? dark : in;
+    }
+    words(TIPS_X + 6, TOOL_Y + 7, "TIPS", dark);
+    words(TIPS_X + 5, TOOL_Y + 6, "TIPS", gold);
+}
 /* A click on the bar: its buttons, and those numbers. */
 void bb_bar_click(void) {
+    if (!MEM32(0x48443C) && tips_at((int)ARG(0), (int)ARG(1))) { uint32_t snd = MEM32(0x4842D8); guest(sub_00415860, 0, 1, &snd); dd_tips(-1); RET(1, 2); return; }
     int needy = MEM32(0x48443C) ? -1 : needy_at((int)ARG(0), (int)ARG(1));
     if (needy < 0) { bb_bar_at(g_esp + 4); sub_00419D80(); return; }
     uint32_t snd = MEM32(0x4842D8);
@@ -1366,7 +1396,7 @@ void bb_bar_food(void) {
     g_fed[0][0] = food * 100 / 255; g_fed[0][1] = n[G_HUNGER]; g_fed[0][2] = dying[0];
     g_fed[1][0] = drink * 100 / 255; g_fed[1][1] = n[G_THIRST]; g_fed[1][2] = dying[1];
     n[G_PEOPLE] = MEM16(0x554FBC + 0xD00 * who + 0x14C);      /* as the game counts them for births */
-    int limit = build_limit(who), house = 2, end = (int)MEM32(G_WIDTH) - SEASON_W, left = TOOL_X + TOOL_W, room = end - left - 2 - (g_name_w = season_name(0, 0));      /* right of the buttons */
+    int limit = build_limit(who), house = 2, end = (int)MEM32(G_WIDTH) - SEASON_W, left = tips_left(), room = end - left - 2 - (g_name_w = season_name(0, 0));      /* right of the buttons */
     g_lives[0] = n[G_PEOPLE]; g_lives[1] = limit; g_lives[2] = n[G_WOMEN]; g_lives[3] = men;
     if (!draw_begin()) return;
     colors_now();
@@ -1394,6 +1424,7 @@ void bb_bar_food(void) {
     season_name(g_name_x, 1);
     const uint8_t* b = kept(&tools, (Pic){ g_bar + TOOLS_Y * BAR_W + TOOLS_X, BAR_W, TOOLS_W, TOOLS_H }, TOOL_W, TOOL_H, TOOL_W);
     for (int y = 0; y < TOOL_H; y++) memcpy(s->bits + (TOOL_Y + y) * s->pitch + TOOL_X, b + y * TOOL_W, TOOL_W);
+    if (goals_mission()) tips_button();
     const uint8_t* q = kept(&k, (Pic){ g_food, BAR_W, BAR_W, BAR_H }, LOW_W, LOW_H, w > LOW_W ? LOW_W : w);
     for (int y = 0; y < LOW_H; y++) memcpy(s->bits + y * s->pitch + x, q + y * LOW_W, (size_t)w);
     for (int i = G_PEOPLE; i <= G_WOMEN; i++) g_good[i].on = 1, g_good[i].y = 0, g_good[i].h = LOW_H;
@@ -1430,6 +1461,7 @@ void bb_bar_hint(void) {
     int x = (int)ARG(0), y = (int)ARG(1);
     char* to = (char*)PTR(ARG(2));
     g_below = 0;
+    if (tips_at(x, y)) { strcpy(to, g_tips.on ? "" : "tips on this mission"); g_below = 1; RET(1, 3); return; }
     if (bb_up && y < LOW_H && (x >= (int)MEM32(G_WIDTH) - SEASON_W || (x >= g_name_x && x < g_name_x + g_name_w)) && MEM32(0x484768) < 4) {
         uint32_t t = MEM32(0x603900 + 4 * MEM32(0x484768));
         snprintf(to, ROOM, "%s", t ? (const char*)PTR(t) : "");
@@ -1515,6 +1547,8 @@ static void ink(const char* t, int x, int y, int low) {
         if (k > 0 && x + u < (int)MEM32(G_WIDTH) && y + v >= 0) s->bits[(y + v) * s->pitch + x + u] = shade[k > 4 ? 4 : k];
     }
 }
+#include "tips.h"
+#include "stone.h"
 void bb_news(void) {
     enum { NEWS = 0x5ECF38, FONT = 0x63F0D0, X = 4, STEP = 23, LINES = 5, PAD = 13 };
     if (!MEM32(NEWS)) { RET(0, 0); return; }
@@ -1601,7 +1635,17 @@ void bb_bar_at(uint32_t args) {
     MEM32(args + 4) = y < LOW_H ? (uint32_t)((y * BAR_H + BAR_H / 2) / LOW_H) : (uint32_t)y + bb_up;
 }
 /* The map of the land, drawn where the game has it but higher. */
-void bb_land_begin(void) { if (draw_begin()) g_draw.s->bits -= (int)bb_up * g_draw.s->pitch; }
+void bb_land_begin(void) {
+    static uint8_t* none;                                  /* the advice lies over it, and it is drawn later */
+    static int size;
+    if (!draw_begin()) return;
+    Surface* s = g_draw.s;
+    if (g_tips.on) {
+        if (size < s->pitch * s->h) size = s->pitch * s->h, none = (uint8_t*)realloc(none, (size_t)size);
+        if (none) { s->bits = none; return; }
+    }
+    s->bits -= (int)bb_up * s->pitch;
+}
 void bb_land_end(void) { if (g_draw.on) draw_end(); }
 
 /* All of it at once, so that every corner can be clicked; the game's own shows
@@ -1796,17 +1840,6 @@ static int g_compose_n;
 void pace_compose(void) { if (g_compose_n) fprintf(stderr, "[pace] zoom: %.2f ms a frame\n", g_compose_ms / g_compose_n); }
 LPARAM dd_unscale(LPARAM l) { return g_shown == 1 ? l : MAKELPARAM((int)((short)LOWORD(l) / g_shown), (int)((short)HIWORD(l) / g_shown)); }
 
-/* The title's menu with the picture of the land in its corner, in full color. */
-static const uint32_t* with_picture(const Surface* s, int w, const uint32_t* lut) {
-    enum { W = 640, H = 480, PW = 192, PH = 96, X = W - PW - 6, Y = 14 };
-    static uint32_t out[W * H];
-    const uint32_t* pic = w == W && s->h == H && s->bpp == 8 ? ui_picture() : NULL;
-    if (!pic) return NULL;
-    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) out[y * W + x] = lut[s->bits[y * s->pitch + x]];
-    for (int y = 0; y < PH; y++) for (int x = 0; x < PW; x++) if (pic[y * PW + x]) out[(Y + y) * W + X + x] = pic[y * PW + x] & 0xFFFFFF;
-    return out;
-}
-
 void dd_present(void) {
     uint32_t lut[256];
     Surface* s = g_primary;
@@ -1823,8 +1856,6 @@ void dd_present(void) {
     lut_of(s, lut);
     present_frame f = { s->bits, dd_view_w(), s->h, s->bpp, s->pitch, lut, 0, 0 };
     double t = pace_ms();
-    const uint32_t* title = with_picture(s, f.w, lut);
-    if (title) { f.px = title; f.bpp = 32; f.pitch = f.w * 4; f.pal = NULL; }
     g_shown = 1;
     if (g_big[0].on) {
         static uint32_t out[BIG_W * BIG_H];
@@ -1857,7 +1888,6 @@ static void shot(const char* path) {
         compose(s->bits, s->pitch, vw, vh, g_big[0].px, g_big[0].w, g_big[0].h, lut, zoomed, 0);
         vw = g_big[0].w; vh = g_big[0].h;
     }
-    const uint32_t* title = zoomed ? NULL : with_picture(s, vw, lut);
     BITMAPFILEHEADER fh = { 0x4D42 };
     BITMAPINFOHEADER ih = { sizeof ih, vw, -vh, 1, 32, BI_RGB };
     fh.bfOffBits = sizeof fh + sizeof ih;
@@ -1867,7 +1897,6 @@ static void shot(const char* path) {
     fwrite(&fh, sizeof fh, 1, f);
     fwrite(&ih, sizeof ih, 1, f);
     if (zoomed) { fwrite(zoomed, 4, (size_t)vw * vh, f); (free)(zoomed); }
-    else if (title) fwrite(title, 4, (size_t)vw * vh, f);
     else for (int y = 0; y < s->h; y++)
         for (int x = 0; x < vw; x++) {
             uint32_t c = s->bpp == 8 ? lut[s->bits[y * s->pitch + x]] : ((uint16_t*)(s->bits + y * s->pitch))[x];
@@ -2345,7 +2374,7 @@ static IDirectDrawVtbl g_dd_vt = {
 
 
 void dd_refresh(void) {
-    g_big[0].on = g_big[1].on = 0; g_redraw = 1; for (int i = 0; i < 4; i++) g_under[i / 2][i % 2].bits = NULL;
+    g_big[0].on = g_big[1].on = 0; g_redraw = 1; for (int i = 0; i < 6; i++) g_under[i / 2][i % 2].bits = NULL;
     memcpy(hs->dd_vt, &g_dd_vt, sizeof g_dd_vt);
     memcpy(hs->surf_vt, &g_surf_vt, sizeof g_surf_vt);
     memcpy(hs->pal_vt, &g_pal_vt, sizeof g_pal_vt);

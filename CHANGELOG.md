@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.0
+
+Does not play together with 1.3.0 or older: everybody needs the same version.
+
+- **The mission's objective** on the screen in the story, under the season's sign: what to do in a sentence, and how hard the mission is (Easy, Moderate or Hard). Below it live counts of gold, villagers and cows, the enemy villages, each marked when it is destroyed, the time left, and the health of whoever must stay alive. A click on its heading folds it away
+- **Tips** for each of the 30 missions: the TIPS button in the top bar beside the save button, or F1. A map with the places that matter, and advice checked against the game's own mission scripts. Only recommendations, there are other ways. Alone, the game stands still while you read
+- **E chooses a priest**, the one who heals, cures sickness and puts out fires. Again for the next one, twice quickly goes to him
+- **R chooses a wizard**, in the same way
+- With the chicken chosen in the build panel (or C), a right click on one of your chicken coops removes it for 25 gold, as it does with fences and fields
+- With the apple chosen, a right click anywhere on one of your apple trees removes it for 25 gold. Before, only a click on the ground at its foot did, and one on a grown tree's crown did nothing
+- **One list of everything saved**: LOAD GAME in the game's menu shows the save states (F5, F10) as well as the game's own saves, the newest first, each with its day and time, and loads either. They stay two kinds of file, in `saves` and `states`
+- **SAVE GAME** in the game's menu now saves into the same nine save states, on a page like that list. One that is used asks for a second click before it is replaced. SAVE WITH A NAME, at the bottom, is the game's own page from 1997. The advisor says when a state was saved, with F5 too
+- **Small save states**: 1 to 2 MB each and not 14, so that they suit a launcher's cloud backup. What is in the game's own files is no longer copied into them, so a state needs the same game files to be loaded, and says so if they are others. Older states still load, and become small when they are saved again. Versions before this one cannot load the new ones
+- **A new page for Quick Play and multiplayer**, in the stone and leather of the game's own screens: the villages and their teams, the land and all the options at once, each with a list that opens, in place of several menus. In Quick Play who plays and in which team is now chosen village by village. **Reset** puts everything back. Friends see the host's choices as they are made
+
 ## 1.3.0
 
 Does not play together with 1.2.0 or older: everybody needs the same version.

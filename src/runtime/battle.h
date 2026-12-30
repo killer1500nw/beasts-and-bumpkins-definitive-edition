@@ -33,7 +33,8 @@ void battle_amounts(BattleSet* s);        /* how much of everything this kind of
 void battle_name(char* s);                /* what a land may be called: the rest goes */
 void battle_new_name(char* s);
 enum { PICTURE_W = 192, PICTURE_H = 96 };
-void battle_picture(const BattleSet* s, uint32_t me, uint32_t* out);      /* the land to come; 0 where nothing is */
+void battle_picture(const BattleSet* s, uint32_t* out);      /* the land to come; 0 where nothing is */
+extern const uint32_t k_village[4];       /* the villages' colors */
 void battle_begin(const BattleSet* s, char name[4][24]);
 void battle_start(const BattleSet* s, char name[4][24]);            /* from the title (quick.c) */
 void battle_again(void);
