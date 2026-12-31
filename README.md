@@ -2,6 +2,7 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 <a href="https://quiverlauncher.com"><img alt="Quiver Launcher" src="https://img.shields.io/badge/Quiver_Launcher-6b4a2b?style=for-the-badge" height="48"></a>
+<a href="https://decompbuddy.com/games/beasts-bumpkins-pc-windows"><img alt="Listed on Decomp Buddy" src="https://decompbuddy.com/badge.svg" height="48"></a>
 
 **A fan-made recompilation of Beasts & Bumpkins (1997) for modern Windows, and for Linux and the Steam Deck.**
 
@@ -74,7 +75,10 @@ No emulator, no CD in the drive, no installer.
 - **Unit groups**: Ctrl + 1 makes a group, 1 chooses it, 1 twice goes there
 - **Widescreen**: 16:9, 16:10, 21:9 or the original 4:3, with mouse wheel zoom
 - **Modern controls**: left click chooses, right click gives orders; WASD, keyboard shortcuts, Xbox controller. The 1997 mouse is still there as an option
-- **A better interface**: the build panel is always visible, the bars are smaller, and your food and drink stocks are on screen, with the number of villagers, how many your huts allow before births stop (10/14: green for enough huts, yellow for nearly full, red for full), the women who can still have children, a bar for thirst beside the water, milk and ale, one for hunger beside the bread, eggs and meat, and the season with its name in the middle. A royal advisor tells the news in a speech bubble, and warns you when it is time to plant wheat, when hardly any women are left and when sickness breaks out. The build panel comes in three sizes (OPTIONS, SCREEN): the larger ones are made for the Steam Deck
+- **Touch controls**: a movement pad and buttons on the right side of the screen, tap for orders, pinch to zoom; turn them on under *Options, Controls*
+- **A wide title screen**, and videos that can be skipped, all or only the intro (*Options, Screen*)
+- **Orders for a whole group**: choose several people and the order buttons they all share are shown, so one click sends every one of them to the wheat, or gives all your soldiers the shield (then right-click whoever they should protect)
+- **A better interface**: it now actually shows the game's basic core mechanics, such as hunger, thirst, housing, births, seasons and food storage, which the 1997 game left you to work out for yourself. The build panel is always visible, the bars are smaller, and your food and drink stocks are on screen, with the number of villagers, how many your huts allow before births stop (10/14: green for enough huts, yellow for nearly full, red for full), the women who can still have children, a bar for thirst beside the water, milk and ale, one for hunger beside the bread, eggs and meat (bread and milk as 21/24: how much there is, and how much your bakeries and farms can keep), and the season with its name in the middle and its day, from 1 to 30. A royal advisor tells the news in a speech bubble, and warns you when it is time to plant wheat, when hardly any women are left and when sickness breaks out. The build panel comes in three sizes (OPTIONS, SCREEN): the larger ones are made for the Steam Deck
 - **Game speed**: speed up the slow stretches or slow things down, from 50% to 400%, at any time with one key
 - **The objective on the screen** in the story: what to do, how hard it is, and live counts of gold, villagers and cows, which enemy villages are destroyed, the time left and the health of whoever must live. The TIPS button opens a map and advice for each of the 30 missions
 - **An options menu** in the game's own style, on the title and in a game (Esc): music and sound effects, full
@@ -99,6 +103,13 @@ These were in the original game, and are fixed everywhere, the missions included
 
 - **Villagers who did nothing until they died.** Sent to a door they already stood at, they counted as on their way for ever: they never ate or drank again, and starved. Now they go in
 - **The hungry went to the well.** Looking for food, they walked to the nearest building with anything in it, wells too, and drank and paid again and again while bread and eggs were waiting. Now they go to an egg, a bakery or a farm, and to a brewery only when there is nothing better
+- **Expectant mothers starved at home.** A woman with a child on the way stays in her hut until it is born, and could not go for food or water, so one who was hungry when it began could die beside a full bakery. Now she gets both at home, at the usual price, if the village has any
+- **Called home while starving.** When a woman wanted a child the game sent her man home at once, whatever he was doing, and that counted for more than any hunger or thirst: a starving man could be turned back on his way to an egg. Now it waits until both have had something to eat and drink
+- **Sent for a walk, and then forgotten.** Sending a villager somewhere also told them to stand still there, and then they did nothing more: no work, and no food or water until they starved. Now villagers and builders go back to work by themselves after about 8 seconds (30 while they are selected), and almost at once when they are hungry or thirsty. The hand button (stand still) holds them for about two minutes, or until they are hungry or thirsty. Not in mission 18, where people wait beside the cow
+- **Enemy villagers walking in circles.** Sent to a building site no way leads to, they were put there all the same, over rocks and walls, and then walked round their own village for ever, unable to get back in. A computer village now gives up such a site, and whoever is shut out gets home again
+- **Enemy houses in your village.** A new building needs a path nearby, but anyone's would do, so a computer village could join a hut to your road and build next door. Now it builds within 18 squares of its own flag, joined to its own paths, and keeps away from other villages' building sites too
+- **Dying of thirst beside a well.** By night nobody looked for food or water, however bad it was: they went home to bed first. Now those in real need go at night too
+- **Bread and milk brought to a full store.** Wheat and milk always went to the nearest bakery or farm, and what a full one could not hold was lost. Now they go to the nearest with room
 - **Women who never found another man.** When a woman's man had died, been trained for another job or moved in with somebody else, she could keep his name for good and never look again. Now she does when somebody is single, and a single man is chosen before one who has a partner
 - **Calling a cow for ever.** Whoever led a cow kept calling it when a fence was in between. Now the hand button (stand still) lets the cow go, and so does a click on the cow
 - **A led cow stopped at gates.** They opened only for people, so in mission 18 she could hardly be brought to the healer. Now a cow somebody leads goes through, and loose cows and beasts still do not
@@ -112,6 +123,7 @@ These were in the original game, and are fixed everywhere, the missions included
 - **Chosen soldiers only watched.** Whoever was chosen never looked for an enemy, and stood by while the next one was beaten. Now they fight as a group
 - **Hit on the way, they walked on.** Now they hit back, and then go on to where they were sent
 - **They ran after one who fled** for ever, and left the others alone. Now they let go of someone badly hurt who runs
+- **Footmen beat the tree instead of the enemy.** A footman reaches two squares, but his mace stopped at the first square with anything on it. With a tree between him and the enemy he struck the tree for ever, and it takes no harm. Now the mace gets past trees and rocks. Walls and buildings still stop it
 
 **Finding the way**
 
@@ -185,6 +197,7 @@ Save states move between the Windows and Linux versions, if both have the same g
 | Left click with a hut or cabin | places it, and the next one is ready: click again for as many as you want, right click to stop |
 | Hold left while placing | goes on placing fences, fields, paths and farms along the way |
 | Right click while placing | removes the fence, field, tree or other small thing there for 25 gold, with the chicken chosen a chicken coop of yours, and with the apple chosen an apple tree of yours, wherever you click on it; on empty ground it cancels |
+| Shift + click on the land | a path for the chosen, point by point: they walk exactly along the line that is drawn, past traps for example. Each click adds a point, also while they walk; a dashed line shows the next part, red if there is no way. They do not stop to fight on it. A right click without Shift ends it. On one of your own villagers Shift + left click still adds them to the chosen |
 | Left click on the small map | the view jumps there |
 | Right click on the small map | the chosen villagers go there |
 | I, or the heart beside the face | the page about the chosen villager; again, or a click on it, closes it. Rest the mouse on a gauge to read what it means |

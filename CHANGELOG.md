@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.4.1
+
+- Fixed, a fault of 1997: an expectant mother stays in her hut until the child is born and could not go for food or water, so she could starve while bread and eggs were waiting. Now she gets both at home and pays as usual, if the village has any
+- Fixed, a fault of 1997: villagers sent to a building site no way leads to were put there all the same, over rocks and walls, and then walked round their village for ever because they could not get home. A computer village now gives up a site it cannot reach, and whoever is shut out gets home again
+- Mission 9's tips and objectives now say who the apprentice is: the wizard you start with
+- Fixed, a fault of 1997: a computer village could join a new house to **your** road and so build beside your village. Now it builds within 18 squares of its own flag, joined to its own paths, and keeps away from other villages' building sites too
+- Fixed, a fault of 1997: by night nobody looked for food or water, so somebody dying of thirst walked past a well to bed. Now those in real need go at night too
+- Fixed, a fault of 1997: a starving man was called home by his wife on his way to food or water. Now she waits until both have eaten and drunk
+- **A wider title screen**: the room behind the menu now fills a wide screen, on the title and in the menu during a game, with *Definitive Edition* under the logo. *Intro* is no longer in the menu
+- **Skip videos**: *Options, Screen, Videos* plays all, skips the intro, or skips all of them
+- **Touch controls** (*Options, Controls*, off to begin with): a pad that moves the view and the buttons for zoom, menu, army, attack and more on the right side; tap to choose or to give an order, hold to choose only, drag a frame around people, pinch to zoom
+- **Days of the season**: beside the season's name in the bar the day is shown, from 1 to 30; then the next season begins. A day is about three seconds at 100% speed, and night falls on day 24. The game itself has no days; its seasons are as long as before
+- The bread and milk in the bar show how much your bakeries and farms hold too, as in 21/24: each building keeps 24, and more than that is lost. Point at them for a hint on when to build another. When the bar takes two rows, milk stands above bread and water above eggs, in line; the advisor also says so when all your bakeries or all your farms are full
+- Wheat and milk are taken to the nearest bakery or farm with room for them. In 1997 it was always the nearest, even a full one, and the load was lost
+- **Paths, point by point**: hold **Shift** and click on the land, with either button, and the chosen walk there; each further click adds a point, up to 64, also while they are under way or after they have arrived. From point to point they tread on exactly the squares of the straight line, and go round only what blocks it, so that soldiers can be led between traps. The path is drawn on the land: yellow is to come, dotted is behind them, and while Shift is held a dashed line shows what the next click would add, red if there is no way. A group ends one behind the other on the path. On the way they do not stop to fight; any other order ends the path. Save states keep it, and it works in multiplayer
+- **Order buttons for groups**: choose several and the buttons they all share appear in the corner. One click orders every one of them: the wheat for men and women together, the shield for soldiers
+- Fixed: the advisor said that no men were left, and the hint on the number of people counted too few, though there were builders or tax men, who can be fathers too
+- Fixed: switching the shield off no longer puts soldiers on guard, and the shield takes them off a post the hand button gave them
+- Tips for mission 5: footmen on the east side of the village against the zombies that come every night, and another army for the holy sword and then straight on to the tomb
+- Villagers and builders who were sent somewhere go back to work by themselves after a few seconds, and almost at once when hungry or thirsty. Before, they stood there until they starved. The hand button holds them for about two minutes, or until they are hungry or thirsty
+- Fixed, a fault of 1997: with a tree between him and his enemy, a footman struck the tree for ever and the enemy took no harm. Now his mace gets past trees and rocks; walls and buildings still stop it
+
 ## 1.4.0
 
 Does not play together with 1.3.0 or older: everybody needs the same version.

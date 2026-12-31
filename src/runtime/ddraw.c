@@ -411,10 +411,12 @@ int dd_panel(int x, int y, int way) {
 static uint32_t jobs_of(int* n);
 #define FACE 0x6A98E0u                    /* x, y; +0x20 shown */
 enum { JOB = 34 };                        /* from one of a villager's buttons to the next */
+static int chosen(void) { uint32_t me = MEM32(0x4844A8); return me ? MEM8(me + 0x451) : 0; }
+static int beside(void) { return MEM32(FACE + 0x20) || chosen() < 2 ? 134 : 14; }     /* a group has no face */
 static int face_up(void) {
     int n;
     jobs_of(&n);
-    return panel_right() > (int)MEM32(G_WIDTH) - (n ? 134 + n * JOB : 130) ? SMALL_H : 0;
+    return panel_right() > (int)MEM32(G_WIDTH) - (n ? beside() + n * JOB : 130) ? SMALL_H : 0;
 }
 static int wheel_down(void) { return 188 - face_up(); }     /* the spells' wheel: over the face, not under the bar */
 uint32_t bb_wheel_down(void) { return (uint32_t)wheel_down(); }
@@ -448,10 +450,10 @@ static int tab_at(int x, int y) {
     return x >= TAB_X && i < n && y >= LOW_H + 3 && y < LOW_H + 3 + TAB_H ? tab[i] : -1;
 }
 static void small_text(uint8_t* p, int pitch, const char* t, int big, uint8_t c) {
-    static const uint8_t font[11][7] = { { 14,17,19,21,25,17,14 }, { 4,12,4,4,4,4,14 }, { 14,17,1,2,4,8,31 }, { 31,2,4,2,1,17,14 }, { 2,6,10,18,31,2,2 },
-        { 31,16,30,1,1,17,14 }, { 6,8,16,30,17,17,14 }, { 31,1,2,4,8,8,8 }, { 14,17,17,14,17,17,14 }, { 14,17,17,15,1,2,12 }, { 0,4,4,31,4,4,0 } };
+    static const uint8_t font[12][7] = { { 14,17,19,21,25,17,14 }, { 4,12,4,4,4,4,14 }, { 14,17,1,2,4,8,31 }, { 31,2,4,2,1,17,14 }, { 2,6,10,18,31,2,2 },
+        { 31,16,30,1,1,17,14 }, { 6,8,16,30,17,17,14 }, { 31,1,2,4,8,8,8 }, { 14,17,17,14,17,17,14 }, { 14,17,17,15,1,2,12 }, { 0,4,4,31,4,4,0 }, { 1,1,2,4,8,16,16 } };
     for (; *t; t++, p += 6 * big) for (int y = 0; y < 7 * big; y++) for (int x = 0; x < 5 * big; x++)
-        if (font[*t == '+' ? 10 : *t - '0'][y / big] >> (4 - x / big) & 1) p[y * pitch + x] = c;
+        if (font[*t == '+' ? 10 : *t == '/' ? 11 : *t - '0'][y / big] >> (4 - x / big) & 1) p[y * pitch + x] = c;
 }
 static void again(uint32_t* was, uint32_t* left, const uint32_t* now) {      /* where it was, that much of the map is to be drawn again */
     for (int k = 0; k < 2; k++) {
@@ -531,19 +533,57 @@ static void tabs_draw(void) {
 
 /* What a villager can be told to do: the game has the buttons in the top bar,
  * here they are beside the face. The full pages keep the game's. */
+#define ORDERS(o)  (0x5E5EE8 + 292 * MEM8((o) + 0xF4))       /* what one of that kind can be told, and at +6 how many */
+static uint8_t g_order[8];               /* the orders of those chosen, left of the face or in the corner */
+/* Several are chosen: 1997 hid the buttons, though an order goes to all of them. Shown is what every one of
+ * them can be told; a child can only stand still and does not count, unless there are only children. */
+static uint32_t group_of(uint32_t me, int* n) {
+    uint32_t first = 0;
+    int count = MEM8(me + 0x451) > 32 ? 32 : MEM8(me + 0x451), c = 0;
+    for (int young = 0; young < 2 && !first; young++) for (int i = 0; i < count; i++) {
+        uint32_t id = MEM32(me + 0x452 + 4 * (uint32_t)i), o = MEM32(0x553F90) + 314 * id;
+        if (id >= 5000 || !MEM32(o)) continue;
+        if (MEM8(o + 0xF7) != MEM8(0x4843F0) || MEM8(o + 0xD4) != 103) return 0;
+        if (!young && (MEM8(o + 0xF4) == 13 || MEM8(o + 0xF4) == 14)) continue;
+        int can = (int)MEM32(ORDERS(o) + 6);
+        if (can < 0 || can > 6) return 0;
+        if (!first) { first = o; c = can; for (int k = 0; k < c; k++) g_order[k] = MEM8(ORDERS(o) + k); continue; }
+        int left = 0;
+        for (int k = 0; k < c; k++) for (int j = 0; j < can; j++) if (MEM8(ORDERS(o) + j) == g_order[k]) { g_order[left++] = g_order[k]; break; }
+        c = left;
+    }
+    *n = first ? c : 0;
+    return first;
+}
+/* Is the order given? To a group: to all who can have it. */
+int dd_told(uint8_t order) {
+    uint32_t me = MEM32(0x4844A8);
+    int any = 0;
+    for (int i = 0; i < MEM8(me + 0x451) && i < 32; i++) {
+        uint32_t id = MEM32(me + 0x452 + 4 * (uint32_t)i), o = MEM32(0x553F90) + 314 * id;
+        if (id >= 5000 || !MEM32(o)) continue;
+        for (int j = 0; j < (int)MEM32(ORDERS(o) + 6) && j < 6; j++) if (MEM8(ORDERS(o) + j) == order) { if (MEM8(o + 0xFC) != order) return 0; any = 1; }
+    }
+    return any;
+}
+static void order_give(uint8_t order) {  /* on or off, as 0x419CD0 does it for one */
+    uint32_t a[2] = { 2, dd_told(order) ? 0 : order };
+    guest(sub_0042DD90, 0x554FBC + 0xD00 * MEM8(0x4843F0), 2, a);
+}
 static uint32_t jobs_of(int* n) {        /* whoever is chosen, if ours and with something to do */
     uint32_t me = MEM32(0x4844A8);
     *n = 0;
     if (!bb_up || !me || !MEM8(me + 0x451)) return 0;
+    if (MEM8(me + 0x451) > 1) return group_of(me, n);
     uint32_t o = MEM32(0x553F90) + 314 * MEM32(me + 0x452);
     if (MEM8(o + 0xF7) != MEM8(0x4843F0)) return 0;
     int c = (int)MEM32(0x5E5EEE + 292 * MEM8(o + 0xF4));
-    if (c >= 0 && c <= 6 && MEM8(o + 0xD4) == 103 && MEM32(FACE + 0x20)) *n = c + 2 * build_killer() + (build_page() != 0);
+    if (c >= 0 && c <= 6 && MEM8(o + 0xD4) == 103 && MEM32(FACE + 0x20)) { for (int k = 0; k < c; k++) g_order[k] = MEM8(ORDERS(o) + k); *n = c + 2 * build_killer() + (build_page() != 0); }
     return o;
 }
 /* The last buttons are ours: for a man or a woman 1 kill an animal, 2 cut a tree down; for all 3, the page about them. */
-static int is_kill(uint32_t o, int i) { int k = i - (int)MEM32(0x5E5EEE + 292 * MEM8(o + 0xF4)) + 1; return k <= 0 ? 0 : build_killer() ? k : 3; }
-static int job_x(int i) { return (int)MEM32(G_WIDTH) - 134 - (i + 1) * JOB; }
+static int is_kill(uint32_t o, int i) { if (chosen() > 1) return 0; int k = i - (int)MEM32(0x5E5EEE + 292 * MEM8(o + 0xF4)) + 1; return k <= 0 ? 0 : build_killer() ? k : 3; }
+static int job_x(int i) { return (int)MEM32(G_WIDTH) - beside() - (i + 1) * JOB; }
 static int job_y(void) { return (int)MEM32(G_HEIGHT) - 38 - face_up(); }
 static int job_at(int x, int y) {
     int n;
@@ -726,6 +766,7 @@ int dd_page_on(void) { return g_page.on; }
 void dd_page(int on) {
     int n;
     uint32_t o = jobs_of(&n);
+    if (chosen() > 1) o = 0;    /* about one, not a group */
     if (on < 0) on = !g_page.on;
     if (on && (!o || MEM8(o + 0xD4) != 103 || !build_page())) return;
     if (g_page.on && !on) MEM8(0x4847BC) = 2;       /* the panel was under it */
@@ -845,7 +886,7 @@ static void page_draw(void) {
     static uint8_t sheet[PAGE_W * 480];
     static uint32_t was[4], left;
     int n;
-    uint32_t o = g_page.on ? jobs_of(&n) : 0, pic = build_page();
+    uint32_t o = g_page.on && chosen() < 2 ? jobs_of(&n) : 0, pic = build_page();
     if (g_page.on && (!o || MEM8(o + 0xD4) != 103 || !pic)) { dd_page(0); o = 0; }
     if (!o) { again(was, &left, NULL); return; }
     int W = (int)MEM32(G_WIDTH), H = (int)MEM32(G_HEIGHT), X = (W - PAGE_W) / 2;
@@ -903,6 +944,7 @@ static void page_draw(void) {
     }
     again(was, &left, at);
 }
+static void touch_draw(void);
 static void goals_draw(void);
 static void tips_draw(void);
 static int goals_click(int x, int y);
@@ -922,8 +964,8 @@ void bb_jobs_draw(void) {
     uint32_t o = jobs_of(&n);
     for (int i = 0; i < n; i++) {
         if (is_kill(o, i)) { kill_draw(job_x(i), job_y(), is_kill(o, i)); continue; }
-        uint8_t job = MEM8(0x5E5EE8 + 292 * MEM8(o + 0xF4) + i);
-        picture(MEM32(MEM8(o + 0xFC) == job ? 0x63F030 : 0x63F0A0), job_x(i), job_y(), MEM8(0x5F6F58 + 33 * job));
+        uint8_t job = g_order[i];
+        picture(MEM32(dd_told(job) ? 0x63F030 : 0x63F0A0), job_x(i), job_y(), MEM8(0x5F6F58 + 33 * job));
     }
     uint32_t now[4] = { (uint32_t)job_x(n - 1), (uint32_t)job_y(), (uint32_t)job_x(0) + JOB + 2, (uint32_t)job_y() + 36 };
     again(was, &left, n ? now : NULL);
@@ -938,6 +980,7 @@ void bb_jobs_draw(void) {
     }
     else again(was2, &left2, NULL);
     goals_draw();
+    touch_draw();
     page_draw();
     tips_draw();
     if (ours && g_draw.on) draw_end();
@@ -967,9 +1010,9 @@ void bb_face_click(void) {
     }
     if (i >= 0) {
         int n;
-        uint32_t a = (uint32_t)i, snd = MEM32(0x4842D8), o = jobs_of(&n);
+        uint32_t snd = MEM32(0x4842D8), o = jobs_of(&n);
         if (is_kill(o, i)) { if (is_kill(o, i) == 3) dd_page(-1); else build_kill_button(is_kill(o, i)); guest(sub_00415860, 0, 1, &snd); MEM8(0x5C5B64) = 0; RET(1, 2); return; }
-        guest(sub_00419CD0, 0, 1, &a);
+        order_give(g_order[i]);
         guest(sub_00415860, 0, 1, &snd);
         MEM8(0x5C5B64) = 0;
         RET(1, 2);
@@ -995,7 +1038,7 @@ void bb_wheel_hint(void) {
     if (i >= 0) {
         uint32_t o = jobs_of(&n);
         if (is_kill(o, i)) strcpy((char*)PTR(ARG(2)), is_kill(o, i) == 1 ? "kill for meat" : is_kill(o, i) == 2 ? "cut trees down" : "all about this villager");
-        else strcpy((char*)PTR(ARG(2)), (const char*)PTR(0x5F6F38 + 33 * MEM8(0x5E5EE8 + 292 * MEM8(o + 0xF4) + i)));
+        else strcpy((char*)PTR(ARG(2)), (const char*)PTR(0x5F6F38 + 33 * g_order[i]));
         RET(1, 3);
         return;
     }
@@ -1269,9 +1312,13 @@ static int people(int all, int limit, int women, int house, int draw) {
     return x * LOW_W / BAR_W;
 }
 static int digits(int n) { int d = 1; while (n > 9) n /= 10, d++; return d; }
+static int g_have[GOODS], g_hold[GOODS], g_of;             /* loaves and milk, and as much as the finished bakeries and farms hold: more is lost. Is there room to show that? */
+static int g_col[4];                                       /* two rows: how wide each column is, the red numbers first */
+static int column(int k, int from, int x, int draw) { if (!draw && x - from > g_col[k]) g_col[k] = x - from; return from + g_col[k]; }
 /* A row of the food's part at x, y: the gauge, how many go without, and the goods in it. small: one of two rows. Gives its width. */
 static int row(int x, int y, int first, const int* n, const uint8_t* there, int v, int tiny, int draw) {
     static const uint8_t frame[GOODS] = { 0, 0, 0, 0, 2, 3, 0, 1, HEN, STEAK };
+    static const uint8_t under[2][3] = { { G_MILK, G_WATER, G_ALE }, { G_BREAD, G_EGG, G_MEAT } };      /* in two rows: what stands above what */
     int from = x, last = first == G_THIRST ? G_ALE : G_MEAT, h = tiny ? 15 : LOW_H;
     char t[12];
     Surface* s = g_draw.s;
@@ -1287,25 +1334,32 @@ static int row(int x, int y, int first, const int* n, const uint8_t* there, int 
         x += digits(n[first]) * (tiny ? 6 : 12) + 1;
     }
     if (draw) g_good[first] = (Good){ 1, from, y, x - from, h };
-    for (int i = first + 1; i <= last; i++) {
+    if (tiny) x = column(0, from + GAUGE_W + 2, x, draw);
+    for (int k = 0; k < last - first; k++) {
+        int i = tiny ? under[first == G_HUNGER][k] : first + 1 + k;
         if (draw) g_good[i].on = there[i];
-        if (!there[i]) continue;
+        if (!there[i]) { if (tiny) x += g_col[k + 1]; continue; }
         int at = x, big = i == G_MEAT || i == G_EGG;
         x += tiny ? 2 : 4;
         if (draw) icon_put(icon_of(MEM32(big ? 0x6022A8 : 0x640CE0), frame[i], tiny ? 12 : big ? 18 : 14, tiny ? 13 : 21, big), x, tiny ? y + 1 : 5);
         x += tiny ? 13 : big ? 19 : 15;
-        sprintf(t, "%d", n[i]);
-        for (const char* c = t; *c; c++, x += tiny ? 6 : 9) if (draw) {
+        sprintf(t, g_hold[i] && g_of ? "%d/%d" : "%d", n[i], g_hold[i]);
+        for (const char* c = t; *c; c++, x += tiny ? 6 : *c == '/' ? 8 : 9) if (draw) {
             if (tiny) { small_text(s->bits + (y + 5) * s->pitch + x + 1, s->pitch, (char[]){ *c, 0 }, 1, nearest(24, 20, 18)); small_text(s->bits + (y + 4) * s->pitch + x, s->pitch, (char[]){ *c, 0 }, 1, g_stroke); }
+            else if (*c == '/') { for (int v = 0; v < 11; v++) for (int u = 0; u < 2; u++) s->bits[(21 - v) * s->pitch + x + 1 + v / 2 + u] = g_stroke; }
             else icon_put(icon_of(MEM32(0x5F9174), *c - '0', 9, 10, 0), x, 11);
         }
         if (draw) g_good[i] = (Good){ 1, at, y, x - at, h };
+        if (tiny) x = column(k + 1, at, x, draw);
     }
     return x - from;
 }
-/* The season's name. Gives its width. */
+/* The day of the season, 1 to 30: a season is 2880 steps, so a day is 96. From the game's own
+ * half count (0x484764), from which it takes the season too: they change in the same step. */
+static int season_day(void) { return 1 + (int)(MEM32(0x484764) % 1440 / 48); }
+/* The season's name and its day. Gives its width, the same for every day. */
 static int season_name(int x, int draw) {
-    enum { FONT = 0x63F0D0, W = 200 };
+    enum { FONT = 0x63F0D0, W = 260 };
     static uint8_t strip[W * BAR_H];
     static Kept k;
     uint32_t t = MEM32(0x484768) < 4 ? MEM32(0x603900 + 4 * MEM32(0x484768)) : 0;
@@ -1313,7 +1367,10 @@ static int season_name(int x, int draw) {
     if (!t || !MEM8(t)) return 0;
     snprintf(name, sizeof name, "%s", (const char*)PTR(t));
     if (name[0] >= 'a' && name[0] <= 'z') name[0] -= 32;
-    int w = text_w(FONT, name) + 8, low = w * LOW_W / BAR_W;
+    int wide = 0;
+    for (char d = '0'; d <= '9'; d++) { int one = text_w(FONT, (char[]){ ' ', d, d, 0 }); if (one > wide) wide = one; }
+    int w = text_w(FONT, name) + wide + 8, low = w * LOW_W / BAR_W;
+    snprintf(name + strlen(name), sizeof name - strlen(name), " %d", season_day());
     if (w > W) return 0;
     if (!draw) return low;
     Surface *s = g_draw.s, was = *s;
@@ -1377,7 +1434,7 @@ void bb_bar_food(void) {
         uint8_t t = MEM8(o + 0xD4), kind = MEM8(0x6638C7 + 914 * t);
         int have = MEM32(o + 0x38) ? MEM16(MEM32(o + 0x38)) : 0;
         if (t == 0x67 || t == 0x68) { if (t == 0x67 && MEM8(o + 0xF4) == 2) n[G_WOMEN]++;
-            men += t == 0x67 && MEM8(o + 0xF4) == 1;
+            men += build_man(o);
             if (t == 0x67 && !(MEM32(o + 0x9C) & 0x200000) && (int16_t)MEM16(o + 0xA0) > 0) {      /* fighters are never hungry */
                 int f = MEM8(o + 0x100), d = MEM8(o + 0x101);
                 eats++; food += f; drink += d;
@@ -1390,6 +1447,8 @@ void bb_bar_food(void) {
         else if (kind == 1) n[G_WATER] += have;
         else if (kind == 9) n[G_ALE] += have, there[G_ALE] = 1;
     }
+    g_hold[G_BREAD] = STORE_HOLDS * MEM16(0x55503A + 0xD00 * who + 2 * STORE_BAKERY);
+    g_hold[G_MILK] = STORE_HOLDS * MEM16(0x55503A + 0xD00 * who + 2 * STORE_FARM);
     n[G_MEAT] = build_meat(who); there[G_MEAT] = n[G_MEAT] > 0;
     if (eats) food /= eats, drink /= eats;
     else food = drink = 255;
@@ -1402,13 +1461,19 @@ void bb_bar_food(void) {
     colors_now();
     g_stroke = nearest(226, 178, 80);
     enum { GAP = 8 };
+    g_of = 1; memcpy(g_have, n, sizeof g_have);
     int thirst = row(0, 0, G_THIRST, n, there, drink, 0, 0), hunger = row(0, 0, G_HUNGER, n, there, food, 0, 0), one = thirst + GAP + hunger + GAP;
     int least = people(n[G_PEOPLE], limit, n[G_WOMEN], 1, 0) + one;
     static int was;
     if (was != room) was = room, two = 0;
     if (least > room) two = 1;
     else if (least + 14 <= room) two = 0;
-    if (two) { int a = row(0, 0, G_THIRST, n, there, drink, 1, 0), b = row(0, 0, G_HUNGER, n, there, food, 1, 0); one = (a > b ? a : b) + GAP; }
+    if (two) for (;; g_of = 0) {
+        memset(g_col, 0, sizeof g_col);
+        row(0, 0, G_THIRST, n, there, drink, 1, 0); row(0, 0, G_HUNGER, n, there, food, 1, 0);
+        one = GAUGE_W + 2 + g_col[0] + g_col[1] + g_col[2] + g_col[3] + GAP;
+        if (!g_of || people(n[G_PEOPLE], limit, n[G_WOMEN], 0, 0) + one <= room) break;
+    }
     while (house && people(n[G_PEOPLE], limit, n[G_WOMEN], house, 0) + one > room) house--;
     Surface* s = g_draw.s;
     int w = people(n[G_PEOPLE], limit, n[G_WOMEN], house, 1), x = end - one - w;
@@ -1464,7 +1529,8 @@ void bb_bar_hint(void) {
     if (tips_at(x, y)) { strcpy(to, g_tips.on ? "" : "tips on this mission"); g_below = 1; RET(1, 3); return; }
     if (bb_up && y < LOW_H && (x >= (int)MEM32(G_WIDTH) - SEASON_W || (x >= g_name_x && x < g_name_x + g_name_w)) && MEM32(0x484768) < 4) {
         uint32_t t = MEM32(0x603900 + 4 * MEM32(0x484768));
-        snprintf(to, ROOM, "%s", t ? (const char*)PTR(t) : "");
+        g_below = 1;
+        snprintf(to, ROOM, "%.18s: day %d of 30", t ? (const char*)PTR(t) : "", season_day());
         RET(1, 3);
         return;
     }
@@ -1483,6 +1549,14 @@ void bb_bar_hint(void) {
             else if (!g_lives[3]) snprintf(to, ROOM, "enough huts, but no men");
             else if (g_lives[2] >= 3 * g_lives[3]) snprintf(to, ROOM, "enough huts, but only %d m%cn", g_lives[3], g_lives[3] == 1 ? 'a' : 'e');
             else snprintf(to, ROOM, "enough huts: room for %d", left);
+        }
+        else if (i == G_BREAD || i == G_MILK) {             /* one building holds only so much: more of them, more for the winter */
+            int bread = i == G_BREAD, may = ui_builds(bread ? STORE_BAKERY : STORE_FARM), have = g_have[i], hold = g_hold[i];
+            const char *good = bread ? "bread" : "milk", *from = bread ? "bakery" : "farm";
+            if (!hold) snprintf(to, ROOM, may ? "no %s: build one for %s" : "no %s", from, good);
+            else if (!may) snprintf(to, ROOM, "%d/%d %s", have, hold, good);
+            else if (have >= hold) snprintf(to, ROOM, "%s full: build another %s", good, from);
+            else snprintf(to, ROOM, "%d/%d %s: a %s adds %d", have, hold, good, from, STORE_HOLDS);
         }
         else snprintf(to, ROOM, "%s", name[i] && MEM32(name[i]) ? (const char*)PTR(MEM32(name[i])) : ours[i]);
         RET(1, 3);
@@ -1549,6 +1623,8 @@ static void ink(const char* t, int x, int y, int low) {
 }
 #include "tips.h"
 #include "stone.h"
+#include "title.h"
+#include "touch.h"
 void bb_news(void) {
     enum { NEWS = 0x5ECF38, FONT = 0x63F0D0, X = 4, STEP = 23, LINES = 5, PAD = 13 };
     if (!MEM32(NEWS)) { RET(0, 0); return; }
@@ -1754,11 +1830,13 @@ static void panel_out(void) {
 }
 
 /* The game draws its map (sub_0040B9E0). */
+#include "trail.h"
 void bb_map_pass(void) {
     Surface *s[2] = { g_primary, g_primary ? g_primary->back : NULL }, was[2];
     uint32_t w = MEM32(G_WIDTH), h = MEM32(G_HEIGHT);
     under_back();
-    if (g_z == 1 || !s[1] || s[1]->bpp != 8) { sub_0040B9E0(); return; }
+    if (s[1]) trail_off(g_z == 1 ? s[0]->bits : g_big[0].px, g_z == 1 ? s[1]->bits : g_big[1].px);
+    if (g_z == 1 || !s[1] || s[1]->bpp != 8) { sub_0040B9E0(); if (s[1]) trail_draw(s[1]); return; }
     for (int i = 0; i < 2; i++) {
         was[i] = *s[i];
         if (!g_big[i].px) g_big[i].px = g_big_px[i];
@@ -1767,6 +1845,7 @@ void bb_map_pass(void) {
     MEM32(G_WIDTH) = bb_map_w; MEM32(G_HEIGHT) = bb_map_h;
     sub_0040B9E0();
     MEM32(G_WIDTH) = w; MEM32(G_HEIGHT) = h;
+    trail_draw(s[1]);
     for (int i = 0; i < 2; i++) { s[i]->bits = was[i].bits; s[i]->w = was[i].w; s[i]->h = was[i].h; s[i]->pitch = was[i].pitch; }
     g_big[1].on = 1; g_big[1].w = (int)bb_map_w; g_big[1].h = (int)bb_map_h;
     for (int y = 0; y < s[1]->h; y++) memset(s[1]->bits + y * s[1]->pitch, KEY, w);
@@ -1838,7 +1917,7 @@ void dd_view(void) {
 static double g_shown = 1, g_compose_ms;
 static int g_compose_n;
 void pace_compose(void) { if (g_compose_n) fprintf(stderr, "[pace] zoom: %.2f ms a frame\n", g_compose_ms / g_compose_n); }
-LPARAM dd_unscale(LPARAM l) { return g_shown == 1 ? l : MAKELPARAM((int)((short)LOWORD(l) / g_shown), (int)((short)HIWORD(l) / g_shown)); }
+LPARAM dd_unscale(LPARAM l) { int side = dd_side(); return g_shown == 1 && !side ? l : MAKELPARAM((int)((short)LOWORD(l) / g_shown) - side, (int)((short)HIWORD(l) / g_shown)); }
 
 void dd_present(void) {
     uint32_t lut[256];
@@ -1864,6 +1943,7 @@ void dd_present(void) {
         if (!shrunk) { g_shown = (double)g_big[0].w / f.w; f.w = g_big[0].w; f.h = g_big[0].h; }
         f.px = out; f.bpp = 32; f.pitch = f.w * 4; f.pal = NULL;
     }
+    if (dd_side()) { f.w = g_opt.width; f.px = room_all(s, lut, f.w); f.bpp = 32; f.pitch = f.w * 4; f.pal = NULL; }
     pace_add(PACE_COLORS, t);
     t = pace_ms();
     int scale = g_present.scale, cw = 0, ch = 0;
@@ -1888,6 +1968,7 @@ static void shot(const char* path) {
         compose(s->bits, s->pitch, vw, vh, g_big[0].px, g_big[0].w, g_big[0].h, lut, zoomed, 0);
         vw = g_big[0].w; vh = g_big[0].h;
     }
+    if (dd_side() && (zoomed = (uint32_t*)malloc((size_t)g_opt.width * 480 * 4)) != NULL) { vw = g_opt.width; memcpy(zoomed, room_all(s, lut, vw), (size_t)vw * 480 * 4); }
     BITMAPFILEHEADER fh = { 0x4D42 };
     BITMAPINFOHEADER ih = { sizeof ih, vw, -vh, 1, 32, BI_RGB };
     fh.bfOffBits = sizeof fh + sizeof ih;
@@ -2104,7 +2185,7 @@ static HRESULT WINAPI s_Flip(IDirectDrawSurface* p, IDirectDrawSurface* to, DWOR
     a->bits = b->bits;
     b->bits = bits;
     if (a == g_primary) { uint8_t* px = g_big[0].px; g_big[0] = g_big[1]; g_big[1].px = px; g_big[1].on = 0; }
-    if (a == g_primary) { g_late = 0; dd_present(); g_flipped = timeGetTime(); if (g_shot) { shot(g_shot); g_shot = NULL; } }
+    if (a == g_primary) { room_flip(); g_late = 0; dd_present(); g_flipped = timeGetTime(); if (g_shot) { shot(g_shot); g_shot = NULL; } }
     pace_frame();
     return DD_OK;
 }
@@ -2350,6 +2431,7 @@ static HRESULT WINAPI dd_SetDisplayMode(IDirectDraw* p, DWORD w, DWORD h, DWORD 
     g_mode_w = bpp == 8 ? WIDEST : 640; g_mode_h = (int)h; g_mode_bpp = (int)bpp;
     MEM32(G_WIDTH) = 640;
     bb_extra = bb_up = 0;
+    g_room.shown = g_room.drawn = 0;
     return DD_OK;
 }
 /* Paces the game at 60 Hz, as the vertical blank it waits for did. */
@@ -2374,7 +2456,7 @@ static IDirectDrawVtbl g_dd_vt = {
 
 
 void dd_refresh(void) {
-    g_big[0].on = g_big[1].on = 0; g_redraw = 1; for (int i = 0; i < 6; i++) g_under[i / 2][i % 2].bits = NULL;
+    g_big[0].on = g_big[1].on = 0; g_redraw = 1; for (int i = 0; i < 6; i++) g_under[i / 2][i % 2].bits = NULL; g_trail[0].bits = g_trail[1].bits = NULL;
     memcpy(hs->dd_vt, &g_dd_vt, sizeof g_dd_vt);
     memcpy(hs->surf_vt, &g_surf_vt, sizeof g_surf_vt);
     memcpy(hs->pal_vt, &g_pal_vt, sizeof g_pal_vt);

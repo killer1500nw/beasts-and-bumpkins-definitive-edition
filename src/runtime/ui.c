@@ -13,6 +13,7 @@
 #include "bb.h"
 #include "net.h"
 #include "battle.h"
+#include "walk.h"
 #include "recomp_funcs.h"
 #include <stdio.h>
 #include <string.h>
@@ -25,9 +26,14 @@ void bb_net_click(void);
 
 /* ---- keys: seen where messages are, done at the main loop's next turn ---- */
 
-enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN, K_DELETE, K_PAGE, K_MAN, K_GUARD, K_ARMY, K_TIPS, K_PRIEST, K_WIZARD };
+enum { K_WHEAT, K_HUT, K_CHICKEN, K_SPEED, K_FASTER, K_SLOWER, K_HOME, K_OUT, K_IN, K_DELETE, K_PAGE, K_MAN, K_GUARD, K_ARMY, K_TIPS, K_PRIEST, K_WIZARD, K_FREE };
 static volatile LONG g_keys, g_wheel;
 
+/* The touch controls' own (touch.c). */
+static void let_go(void);
+static struct { int way, x, y; } g_pinch;
+void ui_pinch(int way, int x, int y) { g_pinch.way += way; g_pinch.x = x; g_pinch.y = y; }
+void ui_free(void) { InterlockedOr(&g_keys, 1 << K_FREE); }
 void ui_wheel(int delta) { if (wasd_ok()) InterlockedExchangeAdd(&g_wheel, delta); }
 
 void ui_key(const MSG* m) {
@@ -51,12 +57,13 @@ static void no(uint32_t text) { sound(0x4842E0); line(MEM32(text) ? (const char*
 /* ---- the royal advisor's own warnings, about the player's village ----
  * Wheat planted in spring is ripe in autumn, and a bakery makes bread of it: the
  * farm is for milk. Only what changes is news, so a game that is loaded or begun
- * says nothing about how it already is; but for those who are dying of thirst or
- * hunger, who are told of then too: once, until nobody is and half a season is over. */
+ * says nothing about how it already is; but for full bakeries and farms, and those who
+ * are dying of thirst or hunger, who are told of then too: once, until nobody is and
+ * half a season is over. */
 int g_test_plague;                       /* --plague N: every N steps a woman is gone, and halfway somebody falls ill, to test */
-static int builds(uint8_t id) {
+int ui_builds(int id) {                  /* the list has the sites: what stands there in the end counts too */
     uint32_t me = MEM32(0x4844A8);
-    for (int i = 0; me && i < MEM8(me + 0x2BE); i++) if (MEM8(me + 0x27E + i) == id) return 1;
+    for (int i = 0; me && i < MEM8(me + 0x2BE); i++) { int t = MEM8(me + 0x27E + i); if (t == id || MEM8(0x6635BC + 914 * t) == id) return 1; }
     return 0;
 }
 static uint32_t g_warned;                /* the step of the last one: a second at once would push it away */
@@ -66,10 +73,10 @@ static void warn(const char* s) {
     line(s);
 }
 /* Whoever goes into the guild of his own trade comes out as a village man again, for
- * nothing (0x454FC0). Of those the village has, with such a guild: the first of these. */
+ * nothing (0x454FC0). Builders and tax men are not here: they can be fathers as they are. Of those the village has, with such a guild: the first of these. */
 static const struct { uint8_t kind, house; const char *who, *where; } k_trade[] = {
     { 7, 207, "a footman", "a footmans guild" }, { 19, 145, "an archer", "an archers guild" }, { 8, 152, "a knight", "a knights guild" }, { 6, 154, "a pikeman", "a prison" },
-    { 9, 86, "a wizard", "a wizards guild" }, { 4, 69, "a builder", "a builders guild" }, { 20, 150, "a minstrel", "a minstrels guild" }, { 5, 66, "a tax man", "a town hall" }, { 3, 1, "a priest", "a church" } };
+    { 9, 86, "a wizard", "a wizards guild" }, { 20, 150, "a minstrel", "a minstrels guild" }, { 3, 1, "a priest", "a church" } };
 enum { TRADES = sizeof k_trade / sizeof k_trade[0] };
 static int trade_back(uint8_t me) {
     int has[TRADES] = { 0 };
@@ -87,8 +94,9 @@ void ui_advise(void) {
     uint32_t now = MEM32(0x4842C4), s = MEM32(0x484768);
     uint8_t me = MEM8(0x4843F0);
     static uint32_t calm[2], manned; static int told[2], alone;      /* hunger, thirst; no village man is left, and that was said */
+    static uint32_t filled[2]; static int full[2];                   /* bakeries, farms: when that was said, and that it was */
     enum { READ = 200 };
-    int f = 0, men = 0, boys = 0, ill = 0, bakery = 0, all = 0, dying[2] = { 0 };
+    int f = 0, men = 0, boys = 0, ill = 0, bakery = 0, all = 0, dying[2] = { 0 }, stores[2] = { 0 }, goods[2] = { 0 };
     if (begun && now == step) return;
     if (begun && g_test_plague > 1 && (now + (uint32_t)g_test_plague / 2) / (uint32_t)g_test_plague != (step + (uint32_t)g_test_plague / 2) / (uint32_t)g_test_plague)
         for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xF7) == me && MEM8(o + 0xD4) == 0x67 && (int16_t)MEM16(o + 0xA0) > 0 && !MEM8(o + 0x11E)) { MEM8(o + 0x11E) = 1; break; }
@@ -98,12 +106,13 @@ void ui_advise(void) {
         uint8_t t = MEM8(o + 0xD4);
         if (MEM8(o + 0xF7) != me) continue;
         if (t == 0x67 && !(MEM32(o + 0x9C) & 0x200000) && (int16_t)MEM16(o + 0xA0) > 0) for (int k = 0; k < 2; k++) dying[k] += MEM8(o + 0x100 + k) < 0x10;      /* as in the bar */
-        if (t == 0x67) all++, f += MEM8(o + 0xF4) == 2 || MEM8(o + 0xF4) == 33, men += MEM8(o + 0xF4) == 1 || MEM8(o + 0xF4) == 32, boys += MEM8(o + 0xF4) == 13, ill += MEM8(o + 0x11E) && (int16_t)MEM16(o + 0xA0) > 0;
+        if (t == 0x67) all++, f += MEM8(o + 0xF4) == 2 || MEM8(o + 0xF4) == 33, men += build_man(o), boys += MEM8(o + 0xF4) == 13, ill += MEM8(o + 0x11E) && (int16_t)MEM16(o + 0xA0) > 0;
         else if (MEM8(0x6638C7 + 914 * t) == 7) bakery = 1;
+        if ((t == STORE_BAKERY || t == STORE_FARM) && MEM32(o + 0x38)) stores[t == STORE_FARM]++, goods[t == STORE_FARM] += MEM16(MEM32(o + 0x38));
     }
     int same = begun && whose == me && now > step && now - step < SEASON && all;
     if (same) {
-        if (season == 3 && s == 0 && bakery && builds(0x4E))
+        if (season == 3 && s == 0 && bakery && ui_builds(0x4E))
             warn("You may want to consider planting some wheat now, so it can be harvested by autumn to build up supplies of bread.");
         if (f < women && f == 2) warn("Only two women who can have children are left in the village! Protect all females at all costs!");
         if (f < women && f == 1) warn("Only one woman who can have children is left in the village! Protect all females at all costs!");
@@ -121,14 +130,25 @@ void ui_advise(void) {
         else if (!alone && f && now - manned > SEASON / 2 && now - g_warned >= READ) {
             int j = trade_back(me);
             char say[128];
-            if (j >= 0) sprintf(say, "No village men are left! Send %s back into %s, and he becomes a villager again.", k_trade[j].who, k_trade[j].where);
-            else strcpy(say, boys ? "No village men are left! We must wait for our boys to grow up. Keep them safe!" : "No village men are left, and no boys to become men!");
+            if (j >= 0) sprintf(say, "No men are left for the women! Send %s back into %s, and he becomes a villager again.", k_trade[j].who, k_trade[j].where);
+            else strcpy(say, boys ? "No men are left for the women! We must wait for our boys to grow up. Keep them safe!" : "No men are left for the women, and no boys to become men!");
             warn(say);
             alone = 1;
+        }
+        for (int k = 0; k < 2; k++) {       /* once, until a quarter of it is eaten or another one stands */
+            int hold = STORE_HOLDS * stores[k];
+            if (goods[k] <= hold * 3 / 4) full[k] = 0;
+            if (full[k] || !hold || goods[k] < hold || now - filled[k] <= SEASON || now - g_warned < READ || !ui_builds(k ? STORE_FARM : STORE_BAKERY)) continue;
+            char say[160];
+            const char* what = k ? stores[k] > 1 ? "farms are" : "farm is" : stores[k] > 1 ? "bakeries are" : "bakery is";
+            sprintf(say, "Our %s full, and any more %s will be lost! Consider building another %s.", what, k ? "milk" : "bread", k ? "farm" : "bakery");
+            warn(say);
+            full[k] = 1; filled[k] = now;
         }
     } else {
         well = calm[0] = calm[1] = now - SEASON; g_warned = now - SEASON;
         told[0] = told[1] = alone = 0; manned = now - SEASON;
+        full[0] = full[1] = 0; filled[0] = filled[1] = now - 2 * SEASON;
     }
     if (same && sick && !ill) well = now;      /* over: one who falls ill again at once is no news */
     begun = 1; whose = me; step = now; season = (int)s; women = f; sick = ill;
@@ -368,7 +388,7 @@ static void army(void) {
 static void guard(void) {
     enum { STAND = 22 };
     if (!ours()) { sound(0x4842E0); line("Choose some soldiers first"); return; }
-    uint8_t m[16] = { 19, 0, 16, 0, MEM8(0x4843F0), 0, 0, 0, 0, 0, 2, 0, MEM8(object(MEM32(ME + 0x452)) + 0xFC) == STAND ? 0 : STAND };
+    uint8_t m[16] = { 19, 0, 16, 0, MEM8(0x4843F0), 0, 0, 0, 0, 0, 2, 0, dd_told(STAND) ? 0 : STAND };
     int on = squad_hand();
     net_post(m);
     if (on >= 0) line(on ? "On guard" : "Off guard");
@@ -412,6 +432,10 @@ static volatile LONG g_ask;               /* 1 host a battle, 2 join, 3 leave, 4
 static void line_in(uint32_t menu, int i) {
     memmove(PTR(menu + 0x11E + LINE * (i + 1)), PTR(menu + 0x11E + LINE * i), (size_t)LINE * (MEM32(menu + 0x16) - i));
     MEM32(menu + 0x16)++;
+}
+static void line_out(uint32_t menu, int i) {
+    MEM32(menu + 0x16)--;
+    memmove(PTR(menu + 0x11E + LINE * i), PTR(menu + 0x11E + LINE * (i + 1)), (size_t)LINE * (MEM32(menu + 0x16) - i));
 }
 static void line_text(uint32_t menu, int i, const char* s) { strcpy((char*)PTR(menu + 0x122 + LINE * i), s); }
 
@@ -681,11 +705,13 @@ void bb_menu_page(void) {
     if (page >= TOGETHER) ARG(0) = 1;                          /* lines like its own */
     g_list = 0;
     sub_0041ED10();
+    MEM32(menu + 0x12) = MEM8(menu + 0x1E) > ' ' ? 189 : 180;   /* a heading: below the words under the logo */
     if (page == 1) {
         g_quick = !net_on;
         if (g_quick) { line_in(menu, QUICK); line_text(menu, QUICK, "QUICK PLAY"); }
         line_in(menu, 2 + g_quick); line_text(menu, 2 + g_quick, "MULTIPLAYER");
         line_in(menu, 3 + g_quick); line_text(menu, 3 + g_quick, "OPTIONS");
+        line_out(menu, 4 + g_quick);                          /* INTRO: it plays at the start */
         return;
     }
     if ((page == LOAD_INGAME || page == LOAD_TITLE) && net_on != NET_JOIN) { load_page(menu); return; }
@@ -722,7 +748,7 @@ void bb_menu_pick(void) {
     if (page == 1 && i == 0) quick_forget();
     if ((page == 1 && i == (int)at + 1) || (page == INGAME && i == SAVE_GAME + 1)) { page_go(SETTINGS); g_esp += 4; return; }
     if (page == INGAME && i > SAVE_GAME) MEM32(menu + 0xA) = i - 1;
-    if (page == 1 && i > QUICK && i != (int)at) MEM32(menu + 0xA) = i - g_quick - 2 * (i > (int)at);
+    if (page == 1 && i > QUICK && i != (int)at) MEM32(menu + 0xA) = i - g_quick - (i > (int)at);                /* two lines more by then, and INTRO left out */
     if (page < TOGETHER && !(page == 1 && i == (int)at)) { sub_0041F810(); return; }
     g_esp += 4;
     if (page >= SETTINGS) {
@@ -813,6 +839,7 @@ void ui_tick(int x, int y) {
     if (g_keys & 1 << K_OUT) turn--;
     if (g_keys & 1 << K_IN) turn++;
     for (; turn; turn += turn < 0 ? 1 : -1) dd_zoom(turn < 0 ? 1 : -1, x, y);
+    for (; g_pinch.way; g_pinch.way += g_pinch.way < 0 ? 1 : -1) dd_zoom(g_pinch.way < 0 ? -1 : 1, g_pinch.x, g_pinch.y);
     build_tick(x, y);
     LONG k = InterlockedExchange(&g_keys, 0);
     if (!k || !wasd_ok()) return;
@@ -826,6 +853,7 @@ void ui_tick(int x, int y) {
     if (k & 1 << K_PRIEST && map) a_holy(PRIEST);
     if (k & 1 << K_WIZARD && map) a_holy(WIZARD);
     if (k & 1 << K_ARMY && map) army();
+    if (k & 1 << K_FREE && map) { MEM8(0x5E4740) = 0; let_go(); }
     if (k & 1 << K_GUARD && map) guard();
     if (k & 1 << K_DELETE && map) build_delete();
     if (k & 1 << K_SPEED) speed(1, 1);
@@ -842,9 +870,41 @@ void ui_tick(int x, int y) {
 
 static void let_go(void) { guest(sub_00427810, MEM32(0x4844A8), 0, NULL); }
 
+/* ---- a path, point by point (squad.c) ----
+ * Shift and a click on the land, with either button. On one's own people and
+ * buildings the left one goes on choosing, on an enemy the right one attacks. */
+static int path_ready(void) {
+    return MEM32(0x48473C) && !MEM32(0x484738) && ME && ours() && !MEM8(0x5C5B64) && !MEM8(0x5E4740) && !MEM8(0x4843E8) && !MEM32(0x48443C) && !MEM32(MENU)
+        && !dd_over((int)MEM32(0x4846B8), (int)MEM32(0x4846BC)) && MEM8(object(MEM32(ME + 0x452)) + 0xD4) == 103;
+}
+int ui_path_next(int* x0, int* y0, int* x1, int* y1) {
+    int n;
+    *x1 = (int)MEM32(0x4846D0); *y1 = (int)MEM32(0x4846D4);
+    return MEM32(G_MODE) == 2 && path_ready() ? squad_path_end(x0, y0, &n) : 0;
+}
+static int path_click(uint32_t o, int right) {
+    static uint8_t to[WALK_STEPS][2];
+    int x = (int)MEM32(0x4846D0), y = (int)MEM32(0x4846D4), sx, sy, n, straight;
+    uint8_t type = o ? MEM8(o + 0xD4) : 0;
+    if (!path_ready()) return 0;
+    if (o && (type == 103 || type == 104) && (!right || MEM8(o + 0xF7) != MEM8(0x4843F0))) return 0;
+    if (o && (MEM32(0x663578 + 914 * type) || (!right && type != 103 && MEM32(0x66359A + 914 * type)))) return 0;
+    uint32_t who = (uint32_t)squad_path_end(&sx, &sy, &n);
+    if (!who) return 0;
+    if (n >= WALK_MOST) { line("This path is long enough"); return 1; }
+    if (bb_route(who, sx, sy, x, y, to, &straight) < 0) {                          /* a tree, a rock: the square beside it */
+        if (abs(to[0][0] - x) > 2 || abs(to[0][1] - y) > 2 || (to[0][0] == sx && to[0][1] == sy)) { line("There is no way there"); sound(0x4842E0); return 1; }
+        x = to[0][0]; y = to[0][1];
+    }
+    uint8_t m[16] = { ORDER_PATH, 0, 12, 0, MEM8(0x4843F0), (uint8_t)x, (uint8_t)y };
+    if (net_live) net_post(m); else build_order(m);
+    sound(0x4842D8);
+    return 1;
+}
+
 void bb_left_up(void) {
     uint32_t o = MEM32(TARGET);
-    if (build_kill_click(o) || build_ballista()) { RET(0, 0); return; }
+    if (build_kill_click(o) || build_ballista() || path_click(o, 0)) { RET(0, 0); return; }
     if (!g_opt.mouse || MEM32(0x484738) || MEM8(0x4843E8)) { bb_net_click(); return; }      /* Ctrl: attack, destroy */
     uint8_t type = o ? MEM8(o + 0xD4) : 0, kind = MEM8(KIND);
     if (!MEM8(0x5C5B64)) build_pick(o);
@@ -890,6 +950,16 @@ static int land_go(int x, int y) {
     return 1;
 }
 
+/* A finger has one button: is this tap an order for whoever is chosen, as the
+ * right one is, or does it choose, as the left one does? What it touches is known. */
+int ui_tap_orders(void) {
+    uint32_t o = MEM32(UNDER);
+    if (!g_opt.mouse || MEM8(0x5C5B64) || build_kill_on() || MEM32(0x48443C)) return 0;
+    if (MEM8(0x5E4740)) return 1;                                    /* a spell */
+    if (!ours()) return 0;
+    if (!o || MEM8(o + 0xF7) != MEM8(0x4843F0) || (MEM8(o + 0xD4) != 103 && MEM8(o + 0xD4) != 104)) return 1;
+    return MEM8(object(MEM32(ME + 0x452)) + 0xFC) == 26 && object(MEM32(ME + 0x452)) != o;       /* the shield: that one is to be protected */
+}
 static int g_closed;                      /* this press shut a building's card */
 /* A spell chosen on the wheel, and a click on the land: the right button casts
  * it; the left one puts it away. With the mouse as in 1997 the left one casts. */
@@ -927,6 +997,7 @@ void bb_right_up(void) {                  /* let go again without having scrolle
     if (MEM8(0x5E4740)) { spell_right(x, y); return; }
     if (!g_closed && !MEM32(0x48443C) && land_go(x, y)) return;
     if (g_closed || !me || !MEM8(me + 0x451) || MEM32(0x48443C) || dd_over(x, y)) return;
+    if (path_click(MEM32(UNDER), 1)) return;
     uint32_t o = MEM32(0x553F90) + 314 * MEM32(me + 0x452);
     if (MEM8(o + 0xF7) != MEM8(0x4843F0) || MEM32(0x663578 + 914 * MEM8(o + 0xD4))) return;      /* not ours, or a building */
     if (MEM8(KIND) == 0x20) MEM8(KIND) = 0x21;                       /* nothing to do with that: go there */

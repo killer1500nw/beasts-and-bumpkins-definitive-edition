@@ -483,12 +483,31 @@ static void event(const SDL_Event* e) {
         if (lx_ui_open()) { lx_ui_text(e->text.text); break; }
         for (const char* s = e->text.text; *s; ) { int c = latin(&s); if (c) lx_post(THE_WINDOW, WM_CHAR, (WPARAM)c, 1); }
         break;
+    /* With the touch controls on, fingers are not a mouse: the game has them all (touch.c). */
+    case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP: {
+        static SDL_FingerID is[4];
+        static int used[4], ww, wh;
+        int what = e->type == SDL_FINGERDOWN ? 0 : e->type == SDL_FINGERMOTION ? 1 : 2, i = 0;
+        while (i < 4 && !(used[i] && is[i] == e->tfinger.fingerId)) i++;
+        if (what && i == 4) break;
+        if (!what) {
+            if (!touch_on() || lx_ui_open()) break;
+            for (i = 0; i < 4 && used[i]; i++) ;
+            if (i == 4) break;
+            used[i] = 1; is[i] = e->tfinger.fingerId;
+        }
+        if (what == 2) used[i] = 0;
+        SDL_GetWindowSize(g_win, &ww, &wh);
+        lx_post(THE_WINDOW, WM_FINGER, (WPARAM)(i << 2 | what), MAKELPARAM((int)(e->tfinger.x * ww), (int)(e->tfinger.y * wh)));
+        break; }
     case SDL_MOUSEMOTION:
+        if (e->motion.which == SDL_TOUCH_MOUSEID && touch_on() && !lx_ui_open()) break;
         if (e->motion.xrel || e->motion.yrel) g_pad_used = 0;
         if (lx_ui_open()) lx_ui_mouse(e->motion.x, e->motion.y, 0, 0, 0);
         else lx_post(THE_WINDOW, WM_MOUSEMOVE, (WPARAM)buttons, MAKELPARAM(e->motion.x, e->motion.y));
         break;
     case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {
+        if (e->button.which == SDL_TOUCH_MOUSEID && touch_on() && !lx_ui_open() && !buttons) break;
         int b = e->button.button, down = e->type == SDL_MOUSEBUTTONDOWN, bit = b == SDL_BUTTON_LEFT ? MK_LBUTTON : b == SDL_BUTTON_RIGHT ? MK_RBUTTON : b == SDL_BUTTON_MIDDLE ? 16 : 0;
         if (lx_ui_open()) { g_pad_used = 0; if (down || buttons & bit) lx_ui_mouse(e->button.x, e->button.y, b, down, 0); if (down) buttons |= bit; else buttons &= ~bit; break; }
         if (!bit || (!down && !(buttons & bit))) break;

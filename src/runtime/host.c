@@ -173,12 +173,13 @@ static void shim_CreateWindowExA(void) {
 static void to_client(int x, int y, POINT* p) {
     p->x = x; p->y = y;
     if (g_headless || !hs->mode_w) return;
-    present_frame f = { NULL, dd_view_w(), hs->mode_h, 8, 0, NULL, 0, 0 };
+    int side = dd_side(), all = dd_view_w() + 2 * side;
+    present_frame f = { NULL, all, hs->mode_h, 8, 0, NULL, 0, 0 };
     present_rect r;
     int cw, ch;
     present_client(&cw, &ch);
     present_fit(cw, ch, &f, g_present.scale, &r);
-    p->x = r.left + (LONG)((x + 0.5) * (r.right - r.left) / dd_view_w());
+    p->x = r.left + (LONG)((x + side + 0.5) * (r.right - r.left) / all);
     p->y = r.top + (LONG)((y + 0.5) * (r.bottom - r.top) / hs->mode_h);
 }
 static int in_front(void) { return g_wnd && GetForegroundWindow() == g_wnd; }
@@ -206,6 +207,7 @@ static void opt_save(void) {
     present_ini_set_int("game", "toolbar_size", g_opt.tiles);
     present_ini_set_int("game", "right_click_acts", g_opt.mouse);
     present_ini_set_int("game", "group_tabs", g_opt.groups);
+    present_ini_set_int("game", "touch_controls", g_opt.touch);
     present_ini_set_int("game", "whole_small_map", g_opt.land);
     present_ini_set_int("game", "objective_open", g_opt.goals);
     present_ini_set_int("game", "language", g_opt.language);
@@ -225,10 +227,11 @@ static void opt_load(void) {
     g_opt.tiles = clampi(present_ini_int("game", "toolbar_size", 0), 0, 2);
     g_opt.mouse = present_ini_int("game", "right_click_acts", 1) != 0;
     g_opt.groups = present_ini_int("game", "group_tabs", 1) != 0;
+    g_opt.touch = present_ini_int("game", "touch_controls", 0) != 0;
     g_opt.land = present_ini_int("game", "whole_small_map", 1) != 0;
     g_opt.goals = present_ini_int("game", "objective_open", 1) != 0;
     g_opt.language = clampi(present_ini_int("game", "language", 0), 0, 4);
-    g_opt.skip_intro = present_ini_int("game", "skip_intro", 0) != 0;
+    g_opt.skip_intro = clampi(present_ini_int("game", "skip_intro", 0), 0, 2);
 }
 
 static int g_easy_log;
@@ -301,7 +304,7 @@ static void start_mission(int n) {
     MEM32(0x5E5CC8) = 1;
 }
 
-enum { M_MISSION = 300, M_SAVE = 100, M_LOAD = 120, M_SPEED = 140, M_MUSIC = 160, M_SFX = 180, M_LANG = 200, M_WIDTH = 210, M_BACK = 220, M_CONFINE, M_CHEATS, M_INTRO, M_MOUSE, M_GROUPS, M_QUIT, M_ALARM, M_NHOST = 230, M_NJOIN, M_NCHAT, M_NLEAVE, M_NADDR, M_NOUT, M_NDROP = 240, M_TILES = 250 };
+enum { M_MISSION = 300, M_SAVE = 100, M_LOAD = 120, M_SPEED = 140, M_MUSIC = 160, M_SFX = 180, M_LANG = 200, M_WIDTH = 210, M_BACK = 220, M_CONFINE, M_CHEATS, M_INTRO, M_MOUSE, M_GROUPS, M_QUIT, M_ALARM, M_VIDEOS, M_TOUCH, M_NHOST = 230, M_NJOIN, M_NCHAT, M_NLEAVE, M_NADDR, M_NOUT, M_NDROP = 240, M_TILES = 250 };
 static const int k_vol[] = { 0, 20, 40, 60, 80, 100 };
 static const char* const k_tiles[] = { "Normal", "Big", "Biggest" };
 static const int k_width[] = { 640, 768, 856, 1120 };
@@ -358,7 +361,9 @@ static void title_menu(void* mv) {
     AppendMenuA(m, MF_STRING | (g_opt.confine ? MF_CHECKED : 0), M_CONFINE, "Keep the mouse in the window");
     AppendMenuA(m, MF_STRING | (g_opt.mouse ? MF_CHECKED : 0), M_MOUSE, "Left click chooses, right click gives orders");
     AppendMenuA(m, MF_STRING | (g_opt.groups ? MF_CHECKED : 0), M_GROUPS, "Show unit groups (Ctrl+1 makes group 1)");
+    AppendMenuA(m, MF_STRING | (g_opt.touch ? MF_CHECKED : 0), M_TOUCH, "Touch controls");
     AppendMenuA(m, MF_STRING | (g_opt.skip_intro ? MF_CHECKED : 0), M_INTRO, "Skip the intro videos");
+    AppendMenuA(m, MF_STRING | (g_opt.skip_intro == 2 ? MF_CHECKED : 0), M_VIDEOS, "Skip all videos");
     AppendMenuA(m, MF_STRING | (net_on ? MF_GRAYED : 0) | (g_opt.cheats ? MF_CHECKED : 0), M_CHEATS, "Cheats (F11, then G gold, C copy, Ctrl+F6 no fog)");
     AppendMenuA(m, MF_SEPARATOR, 0, NULL);
     AppendMenuA(m, MF_STRING | MF_GRAYED, 0, "Definitive Edition " BB_VERSION);
@@ -404,7 +409,9 @@ static void title_command(int id) {
     else if (id == M_CONFINE) g_opt.confine ^= 1;
     else if (id == M_MOUSE) g_opt.mouse ^= 1;
     else if (id == M_GROUPS) g_opt.groups ^= 1;
-    else if (id == M_INTRO) g_opt.skip_intro ^= 1;
+    else if (id == M_TOUCH) g_opt.touch ^= 1;
+    else if (id == M_INTRO) g_opt.skip_intro = !g_opt.skip_intro;
+    else if (id == M_VIDEOS) g_opt.skip_intro = g_opt.skip_intro == 2 ? 0 : 2;
     else if (id == M_CHEATS) { g_opt.cheats ^= 1; cheats_set(); }
     else if (id == M_QUIT) PostMessageA(g_wnd, WM_CLOSE, 0, 0);
     opt_save();
@@ -530,7 +537,8 @@ static void pad_tick(void) {
         double v = 700 * pow((m > 1 ? 1 : m), 1.8) / m * dt * (p.rt > 0.3 && !PAD_LINUX ? 0.35 : 1) * dd_view_w() / 640;
         if ((int)fx != g_mx || (int)fy != g_my) { fx = g_mx + 0.5; fy = g_my + 0.5; }
         fx += p.lx * v; fy += p.ly * v;
-        fx = fx < 0 ? 0 : fx > dd_view_w() - 1 ? dd_view_w() - 1 : fx;
+        double most = dd_view_w() - 1 + dd_side();
+        fx = fx < -dd_side() ? -dd_side() : fx > most ? most : fx;
         fy = fy < 0 ? 0 : fy > hs->mode_h - 1 ? hs->mode_h - 1 : fy;
         if ((int)fx != g_mx || (int)fy != g_my) { g_mx = (int)fx; g_my = (int)fy; put_pointer(g_mx, g_my); }
     }
@@ -618,19 +626,58 @@ static void menu_place(void) {
     present_title.menu_anywhere = !ui_options() && !setup_on() && !MEM32(0x484700) && (!map || (view < 2 && g_my < 41 - (int)bb_up));
 }
 
+/* A point of the client area on the picture. */
+static void from_client(int* x, int* y) {
+    POINT a, b;
+    if (g_headless) return;
+    to_client(0, 0, &a);
+    to_client(dd_view_w() - 1, hs->mode_h - 1, &b);
+    if (b.x > a.x && b.y > a.y) { *x = (*x - a.x) * (dd_view_w() - 1) / (b.x - a.x); *y = (*y - a.y) * (hs->mode_h - 1) / (b.y - a.y); }
+}
+void host_key(int vk, int down) { post_key(vk, down); }
+void host_button(int right, int down) { post_button(right, down); }
+void host_point(int x, int y) {
+    POINT p;
+    g_mx = clampi(x, -dd_side(), dd_view_w() - 1 + dd_side()); g_my = clampi(y, 0, hs->mode_h - 1);
+    to_client(g_mx, g_my, &p);
+    PostMessageA(g_wnd, WM_MOUSEMOVE, 0, MAKELPARAM(p.x, p.y));
+}
+/* Fingers: Windows says so itself, elsewhere lx_present.c does (WM_FINGER: which << 2 | what). */
+static int finger(const MSG* m) {
+    int id = (int)(m->wParam >> 2), what = (int)(m->wParam & 3), x = (short)LOWORD(m->lParam), y = (short)HIWORD(m->lParam);
+#ifdef _WIN32
+    if (m->message >= 0x245 && m->message <= 0x247) {        /* WM_POINTERUPDATE, DOWN, UP */
+        static BOOL (WINAPI* type)(UINT32, DWORD*);
+        static int looked;
+        DWORD t = 0;
+        POINT p = { x, y };
+        if (!looked) { looked = 1; type = (BOOL (WINAPI*)(UINT32, DWORD*))GetProcAddress(GetModuleHandleA("user32"), "GetPointerType"); }
+        if (!g_opt.touch || !type || !type(LOWORD(m->wParam), &t) || t != 2) return 0;       /* PT_TOUCH */
+        ScreenToClient(g_wnd, &p);
+        id = LOWORD(m->wParam); what = m->message == 0x246 ? 0 : m->message == 0x245 ? 1 : 2; x = p.x; y = p.y;
+    } else
+#endif
+    if (m->message != WM_FINGER) return 0;
+    if (!hs->mode_w) return 1;
+    from_client(&x, &y);
+    touch_finger(id, what, x, y);
+    return 1;
+}
+static int finger_or_mouse(const MSG* m) {
+    if (finger(m)) return 1;
+    if (m->message < WM_MOUSEMOVE || m->message > WM_RBUTTONUP || !hs->mode_w) return 0;
+    int x = (short)LOWORD(m->lParam), y = (short)HIWORD(m->lParam);
+    from_client(&x, &y);
+    return touch_mouse(m, x, y);
+}
 static void saw_message(const MSG* m) {
     if (m->hwnd != g_wnd) return;
     if (m->message == WM_KEYDOWN || m->message == WM_KEYUP) { wasd_key(m); ui_key(m); }
     build_button(m);
     if (m->message >= WM_MOUSEFIRST && m->message <= WM_MBUTTONDBLCLK && hs->mode_w) {
         int x = (short)LOWORD(m->lParam), y = (short)HIWORD(m->lParam);
-        if (!g_headless) {
-            POINT a, b;
-            to_client(0, 0, &a);
-            to_client(dd_view_w() - 1, hs->mode_h - 1, &b);
-            if (b.x > a.x && b.y > a.y) { x = (x - a.x) * (dd_view_w() - 1) / (b.x - a.x); y = (y - a.y) * (hs->mode_h - 1) / (b.y - a.y); }
-        }
-        g_mx = clampi(x, 0, dd_view_w() - 1);
+        from_client(&x, &y);
+        g_mx = clampi(x, -dd_side(), dd_view_w() - 1 + dd_side());
         g_my = clampi(y, 0, hs->mode_h - 1);
     }
 }
@@ -639,7 +686,7 @@ static void saw_message(const MSG* m) {
  * of its loop begins: the pad, the settings, and a short rest when idle. */
 static void shim_PeekMessageA(void) {
     if (g_cur_func == MAIN_LOOP && MEM32(G_MODE)) { if (g_easy_log) easy_tell(); do_net(); do_states(); if (options_language()) ui_page_fresh(); ach_tick(); net_main_loop(); ui_tick(g_mx, g_my); }
-    if (g_cur_func == MAIN_LOOP) { if (g_opt.cheats && !net_live) MEM32(G_CHEATS) = 1; dd_view(); wasd_tick(); menu_place(); }   /* a loaded state has its own */
+    if (g_cur_func == MAIN_LOOP) { if (g_opt.cheats && !net_live) MEM32(G_CHEATS) = 1; dd_view(); wasd_tick(); touch_tick(); menu_place(); }   /* a loaded state has its own */
     MSG* m = (MSG*)PTR(ARG(0));
     HWND w = (HWND)PTR(ARG(1));
     UINT lo = ARG(2), hi = ARG(3), rm = ARG(4);
@@ -659,7 +706,7 @@ static void shim_PeekMessageA(void) {
             if (!(rm & PM_REMOVE)) PeekMessageA(m, w, m->message, m->message, PM_REMOVE);
             continue;                     /* the save states' keys: not the game's (F5 plays a demo) */
         }
-        if (m->hwnd == g_wnd && ui_step(m)) {
+        if (m->hwnd == g_wnd && (finger_or_mouse(m) || ui_step(m))) {
             if (!(rm & PM_REMOVE)) PeekMessageA(m, w, m->message, m->message, PM_REMOVE);
             continue;
         }
@@ -699,7 +746,7 @@ static void shim_ExitProcess(void) {
 
 /* --key NAME@MS[+HOLD] (60000 or more: never let go), --click X,Y@MS, --rclick, --move X,Y@MS, --shot FILE@MS,
  * --state-save N@MS, --state-load N@MS, --quit MS: from the window's opening. */
-enum { E_KEY, E_CLICK, E_RCLICK, E_MOVE, E_SHOT, E_STATE, E_MISSION, E_PAD, E_SAY, E_DROP, E_FELL, E_BRING, E_WHEEL, E_DRAG, E_DLG, E_QUIT };
+enum { E_KEY, E_CLICK, E_RCLICK, E_MOVE, E_SHOT, E_STATE, E_MISSION, E_PAD, E_SAY, E_DROP, E_FELL, E_BRING, E_WHEEL, E_DRAG, E_DLG, E_FINGER, E_QUIT };
 static struct { int kind, x, y; DWORD at, hold; char path[MAX_PATH]; } g_ev[200];
 static int g_nev;
 static int parse_event(int kind, const char* s) {
@@ -716,6 +763,11 @@ static int parse_event(int kind, const char* s) {
         int a, b, c, d;
         if (sscanf(name, "%d,%d,%d,%d", &a, &b, &c, &d) != 4) return 0;
         g_ev[i].x = MAKELONG(a, b); g_ev[i].y = MAKELONG(c, d);
+    }
+    if (kind == E_FINGER) {               /* WHICH,WHAT,X,Y: 0 down, 1 moved, 2 up */
+        int a, b, c, d;
+        if (sscanf(name, "%d,%d,%d,%d", &a, &b, &c, &d) != 4) return 0;
+        g_ev[i].x = a << 2 | b; g_ev[i].y = MAKELONG(c, d);
     }
     if (kind == E_PAD) {                  /* LX,LY,BUTTONS: hundredths of the stick, XInput's bits in hex */
         int x, y; unsigned b;
@@ -749,6 +801,7 @@ static DWORD WINAPI script(LPVOID unused) {
         else if (k == E_DROP) net_drop(g_ev[i].x);
         else if (k == E_BRING) { ach_casual("debug"); ach_bring(g_ev[i].x); }
         else if (k == E_FELL) { ach_casual("debug"); quick_fell(g_ev[i].x); }
+        else if (k == E_FINGER) PostMessageA(g_wnd, WM_FINGER, (WPARAM)g_ev[i].x, g_ev[i].y);
         else if (k == E_DLG) netui_answer(g_ev[i].path);
         else if (k == E_WHEEL) PostMessageA(g_wnd, WM_MOUSEWHEEL, MAKEWPARAM(0, g_ev[i].x * WHEEL_DELTA), 0);
         else if (k == E_DRAG) {
@@ -886,7 +939,7 @@ int main(int argc, char** argv) {
         const char* v = i + 1 < argc ? argv[i + 1] : NULL;
         static const struct { const char* n; int k; } evs[] = { { "--key", E_KEY }, { "--click", E_CLICK }, { "--rclick", E_RCLICK },
             { "--move", E_MOVE }, { "--shot", E_SHOT }, { "--state", E_STATE }, { "--mission", E_MISSION }, { "--fell", E_FELL }, { "--bring", E_BRING }, { "--pad", E_PAD },
-            { "--say", E_SAY }, { "--drop", E_DROP }, { "--wheel", E_WHEEL }, { "--dlg", E_DLG }, { "--drag", E_DRAG }, { "--quit", E_QUIT } };
+            { "--say", E_SAY }, { "--drop", E_DROP }, { "--wheel", E_WHEEL }, { "--dlg", E_DLG }, { "--drag", E_DRAG }, { "--finger", E_FINGER }, { "--quit", E_QUIT } };
         int e = 0;
         if (n) { i += n - 1; continue; }
         if (present_arg(argc, argv, &i)) continue;
@@ -923,6 +976,8 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--tiles") && v) g_test_tiles = clampi(atoi(argv[++i]), 0, 64);
         else if (!strcmp(a, "--watchdog") && v) g_watchdog_s = strtoul(argv[++i], NULL, 0);
         else if (!strcmp(a, "--skip-intro")) g_opt.skip_intro = 1;
+        else if (!strcmp(a, "--skip-videos")) g_opt.skip_intro = 2;
+        else if (!strcmp(a, "--touch")) g_opt.touch = 1;
         else if (!strcmp(a, "--cheats")) g_opt.cheats = 1;
         else if (!strcmp(a, "--easy")) g_opt.easy = 1;
         else if (!strcmp(a, "--easy-log")) g_easy_log = 1;

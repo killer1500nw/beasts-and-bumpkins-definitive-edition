@@ -91,6 +91,13 @@ void shim_CreateFileA(void) {
     SetLastError(err);
     RET(r, 7);
 }
+/* 0x432DF0 plays a video, and goes on without one it cannot open. Before that it looks for some
+ * map's video on the disc, and stops for good when that is not there: only this second one is refused. */
+void sub_0046BDD0(void);
+void bb_video_open(void) {
+    if (g_opt.skip_intro == 2 && !strstr((const char*)PTR(ARG(0)), "credits")) { RET(0, 0); return; }     /* the credits are only shown when asked for */
+    sub_0046BDD0();
+}
 void shim_ReadFile(void)  { DWORD n = 0; BOOL r = read_some(ARG(0), PTR(ARG(1)), ARG(2), &n); if (ARG(3)) *(DWORD*)PTR(ARG(3)) = n; RET(r, 5); }
 void shim_WriteFile(void) { BOOL r = WriteFile(real(ARG(0)), PTR(ARG(1)), ARG(2), (DWORD*)PTR(ARG(3)), NULL); RET(r, 5); }
 void shim_CloseHandle(void) {

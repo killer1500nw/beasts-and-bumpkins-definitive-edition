@@ -330,7 +330,7 @@ static int order_ok(const WireOrder* w, uint32_t len) {
     case 5: return m[6] < MAPSIZE && m[7] < MAPSIZE;
     case 12: return m[5] < MAPSIZE && m[6] < MAPSIZE;
     case 200: memcpy(&id, m + 6, 4); return id < NOBJ && m[10] < 2;
-    case ORDER_BUILD: case ORDER_CLEAR: case ORDER_REMOVE: case ORDER_TRAIN: case ORDER_KILL: case ORDER_SHELTER: return build_order_ok(m);
+    case ORDER_BUILD: case ORDER_CLEAR: case ORDER_REMOVE: case ORDER_TRAIN: case ORDER_KILL: case ORDER_SHELTER: case ORDER_PATH: return build_order_ok(m);
     case ORDER_RATE: return m[5] < RATES && m[7] < 0x80;
     case 18: return 1;
     case 19: return !memcmp(m + 6, "\0\0\0\0", 4) && m[10] == 2 && !m[13] && !m[14] && !m[15];
@@ -493,7 +493,7 @@ void bb_net_step(void) {
     uint32_t count = MEM32(STEPS);
     world_in(); sub_0040CD60();
     if (net_live && MEM32(STEPS) != count) g_new_world = 1;      /* some maps bring their own count, a higher one */
-    if (!net_live || !g_new_world) { battle_step(); squad_step(); }
+    if (!net_live || !g_new_world) { battle_step(); squad_step(); build_mothers(); }
     world_out();
     g_step_left = MEM32(STEPS); g_step_known = 1;
     if (!g_in_world) battle_show();

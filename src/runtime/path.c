@@ -12,6 +12,7 @@
  */
 #include "bb.h"
 #include "battle.h"
+#include "walk.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -141,10 +142,51 @@ static int way(uint32_t who, int sx, int sy, int gx, int gy, uint32_t may) {
     }
     return 0;
 }
+/* ---- a path clicked out ----
+ * From point to point it is the straight line, square by square, so that one
+ * knows where they will tread; only where something stands in it, the way round. */
+static int free_step(int x, int y, int dx, int dy, uint32_t may) {
+    const uint8_t *ground = (const uint8_t*)PTR(0x6A9092u), *c = (const uint8_t*)PTR(CELL0) + (y * ROW + x) * 12;
+#define SHUT(t) (*(t) || (!(ground[(t)[-6] * 8] & may) && !(t)[-5]))
+    const uint8_t *t = c + (dy * ROW + dx) * 12, *a = c + dx * 12, *b = c + dy * ROW * 12;
+    return !SHUT(t) && !(dx && dy && SHUT(a) && SHUT(b));
+}
+int bb_route(uint32_t who, int sx, int sy, int gx, int gy, uint8_t (*to)[2], int* straight) {
+    int dx = gx - sx, dy = gy - sy, n = abs(dx) > abs(dy) ? abs(dx) : abs(dy), x = sx, y = sy;
+    uint32_t may = MEM8(who + 0xD5) | 4u;
+    *straight = 1;
+    if (!n) return 0;
+    for (int k = 1; k <= n && k <= WALK_STEPS; k++) {
+        int nx = sx + (2 * k * abs(dx) + n) / (2 * n) * (dx < 0 ? -1 : 1), ny = sy + (2 * k * abs(dy) + n) / (2 * n) * (dy < 0 ? -1 : 1);
+        if (nx < 1 || ny < 1 || nx > ROW - 2 || ny > ROW - 2 || !free_step(x, y, nx - x, ny - y, may)) { *straight = 0; break; }
+        to[k - 1][0] = (uint8_t)nx; to[k - 1][1] = (uint8_t)ny;
+        x = nx; y = ny;
+    }
+    if (*straight) return n < WALK_STEPS ? n : WALK_STEPS;
+    int start = sy * ROW + sx, at = gy * ROW + gx, m = 0;
+    int was_failed = g_near.failed, was_x = g_near.x, was_y = g_near.y;      /* the pointer asks too, and the world must not notice */
+    int found = way(who, sx, sy, gx, gy, may), near_x = g_near.x, near_y = g_near.y;
+    g_near.failed = was_failed; g_near.x = was_x; g_near.y = was_y;
+    if (!found) { to[0][0] = (uint8_t)near_x; to[0][1] = (uint8_t)near_y; return -1; }
+    for (int q = at; q != start; q = g_from[q]) m++;
+    for (; m > WALK_STEPS; m--) at = g_from[at];
+    for (int k = m; k; k--, at = g_from[at]) to[k - 1][0] = (uint8_t)(at % ROW), to[k - 1][1] = (uint8_t)(at / ROW);
+    return m;
+}
+static const uint8_t (*g_lay)[2];
+static int g_lay_n;
+void bb_route_lay(const uint8_t (*to)[2], int n) { g_lay = to; g_lay_n = n; }
 static int find(uint32_t who, uint32_t esp, int gx, int gy, uint32_t may) {
     int sx = MEM8(who + 0xD8), sy = MEM8(who + 0xD9), n = 0, start = sy * ROW + sx;
     Step* q = (Step*)PTR(QUEUE);
     MEM16(COUNT) = 1; MEM16(esp + 0x16) = 0;
+    if (g_lay_n && g_lay[g_lay_n - 1][0] == gx && g_lay[g_lay_n - 1][1] == gy) {
+        MEM16(esp + 0x16) = (uint16_t)g_lay_n;
+        for (n = g_lay_n; n; n--) q[n].x = g_lay[n - 1][0], q[n].y = g_lay[n - 1][1], q[n].from = (uint16_t)(n - 1);
+        MEM8(esp + 0x14) = (uint8_t)gx; MEM8(esp + 0x15) = (uint8_t)gy;
+        g_near.who = who; g_near.failed = 0;
+        return 1;
+    }
     /* The game asks again, for ways over the land too: those were looked at. */
     int again = g_near.failed == 1 && g_near.who == who && (may & 4);
     double t = ms();
@@ -160,6 +202,15 @@ static int find(uint32_t who, uint32_t esp, int gx, int gy, uint32_t may) {
     for (; n; n--, at = g_from[at]) q[n].x = (uint8_t)(at % ROW), q[n].y = (uint8_t)(at / ROW), q[n].from = (uint16_t)(n - 1);
     MEM8(esp + 0x14) = (uint8_t)gx; MEM8(esp + 0x15) = (uint8_t)gy;
     return 1;
+}
+
+/* Is there a way for them from here to there? Beside it will do. */
+int bb_reaches(uint32_t who, int sx, int sy, int gx, int gy) {
+    int kept_f = g_near.failed, kept_x = g_near.x, kept_y = g_near.y;
+    int found = way(who, sx, sy, gx, gy, MEM8(who + 0xD5) | 4u);
+    if (!found) found = abs(g_near.x - gx) <= 1 && abs(g_near.y - gy) <= 1;
+    g_near.failed = kept_f; g_near.x = kept_x; g_near.y = kept_y;
+    return found;
 }
 
 /* sub_0043FB50 sends someone somewhere. When there is no way, the game tried

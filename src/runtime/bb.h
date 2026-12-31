@@ -75,6 +75,7 @@ typedef struct {
     int confine;                          /* keep the mouse in the window */
     int cheats, language, skip_intro;
     int mouse;                            /* left chooses, right does; 0: as in 1997 */
+    int touch;                            /* the touch controls are shown */
     int groups;                           /* their tabs under the bar */
     int goals;                            /* the objective is unfolded */
     int land;                             /* the small map shows all of it */
@@ -115,6 +116,7 @@ extern int g_check_paths;
 void bb_path_report(void);
 extern int g_test_tiles, g_test_wizard;
 int  dd_view_w(void);
+int  dd_side(void);                      /* how far the title's room goes on, on each side of the menu */
 double dd_zoom(int way, int x, int y);    /* a step out or in, about this point: how far out it is now */
 LPARAM dd_unscale(LPARAM l);
 void pace_compose(void);
@@ -147,8 +149,27 @@ int  options_language_there(int l);
 int  ui_step(const MSG* m);               /* ui.c: a key, the wheel or the right button on such a page */
 int  ui_options(void);                    /* one of them is up */
 void ui_page_fresh(void);
+int dd_told(uint8_t order);               /* ddraw.c: have all the chosen this order? */
 int  dd_over(int x, int y);               /* on something that lies over the map */
 void guest(recomp_func_t fn, uint32_t ecx, int n, const uint32_t* args);   /* one of the game's functions */
+
+/* touch.c, and what it needs of the others */
+enum { T_NOWHERE = -2, T_OUTSIDE, T_NONE, T_PAD, T_OUT, T_IN, T_MENU, T_ARMY, T_ATTACK, T_FREE, T_MAN, T_HOME, T_PAUSE, T_SPEED, T_INFO, T_DELETE };
+#define WM_FINGER (WM_APP + 77)
+extern int touch_attack;
+int  touch_on(void);
+int  touch_pad(void);
+int  touch_pressed(void);
+void touch_finger(int id, int what, int x, int y);
+int  touch_mouse(const MSG* m, int x, int y);
+void touch_tick(void);
+int  dd_touch_at(int px, int py, int* cx, int* cy);
+void host_point(int x, int y);
+void host_button(int right, int down);
+void host_key(int vk, int down);
+void ui_pinch(int way, int x, int y);
+void ui_free(void);
+int  ui_tap_orders(void);
 
 /* ui.c */
 void ui_key(const MSG* m);
@@ -168,6 +189,7 @@ int  ui_group_size(int g);                /* groups of villagers: 0 to 9, as the
 int  ui_group_chosen(int g);              /* it is what is chosen now */
 int  ui_group_new(void);                  /* several are chosen and are no group yet: the one to make, or -1 */
 void ui_group(int g, int what);
+int  ui_builds(int id);                   /* may the village build this now? */
 void ui_needy(int drink);                 /* chooses who goes without food, or drink, and shows where they are */
 void speed_step(int way, int round);      /* host.c */
 int  wasd_ok(void);
@@ -214,6 +236,8 @@ void build_kill_button(int which);         /* 1 kill, 2 cut a tree down */
 int  build_kill_click(uint32_t o);        /* 1: it was for that */
 int  build_kill_end(void);
 int  build_meat(uint32_t p);              /* what the village has */
+int  build_man(uint32_t o);               /* may he be a father: a village man, a builder, a tax man */
+enum { STORE_FARM = 51, STORE_BAKERY = 53, STORE_HOLDS = 24 };      /* what either keeps (0x453441): more is lost */
 int  build_limit(uint32_t p);             /* and at how many people births stop for want of huts */
 int  build_ballista(void);                /* a click on one's own: it is chosen */
 void build_list(uint32_t block);
@@ -224,8 +248,11 @@ void build_step(uint32_t ticks);         /* inside the world: what the cut thing
 extern int g_quick_seed;                  /* --quick N: the same field each time */
 int  quick_on(void);
 int  bb_safe(uint32_t o);
+void build_mothers(void);                 /* build.c: who expects a child gets food and water at home, who was sent somewhere goes back to work */
+void build_sent(uint32_t who, int by_hand); /* build.c: told to stand where he was sent, or by the hand button */
 void squad_step(void);                    /* squad.c: soldiers fight as a group */
 void squad_stand(uint32_t o);             /* the hand button, its number in ARG(1) */
+void squad_leave(uint32_t who);           /* squad.c: told something else, he gives his post up */
 int  squad_hand(void);                     /* what the hand would do to the chosen: 1 posts, 0 none, -1 no soldiers */
 extern uint32_t bb_map_w, bb_map_h, bb_map_top;
 int  squad_guards(uint32_t o);

@@ -87,8 +87,8 @@ const char* goals_now(Goal* g, int* n) {
         village(1, "Wormton", 1);
         break;
     case 9:
-        say = a == 0 ? "Beat the footman who guards the key in the north west." : a == 2 ? "Pick up the magic key." : a == 5 ? "Take the key to the magic gate in the north." : "Lead the apprentice to the temple behind the gate.";
-        life(201, PERSON, "Apprentice"); done("Magic key", a >= 5); done("Gate opened", a >= 10);
+        say = a == 0 ? "Beat the footman who guards the key in the north west." : a == 2 ? "Pick up the magic key." : a == 5 ? "Take the key to the magic gate in the north." : "Lead the apprentice, your wizard, to the temple behind the gate.";
+        life(201, PERSON, "Apprentice (your wizard)"); done("Magic key", a >= 5); done("Gate opened", a >= 10);
         break;
     case 10:
         say = a < 5 ? "Buy the shovel from the monk near your village, for 10,000 gold." : a < 7 ? "Dig with the shovel at the walled ruins in the north west." :
@@ -214,8 +214,9 @@ static const Advice k_advice[31] = {
     "The way to the real goblet (5) opens only after that. Whoever reaches it wins.",
     "Feed the village first. There is no hurry in this mission." } },
 [5] = { "Moderate", { { 52, 98, "Holy sword" }, { 74, 37, "Zombie tomb" }, { 79, 39, "Gold" }, { 83, 67, "Gold" } }, {
-    "Six footmen guard the holy sword (1). Train four or more besides your own two before you go.",
-    "Only the holy sword breaks the tomb (2). Let a footman carry it and the others keep the zombies off him.",
+    "Every night zombies come out of the tomb (2) to the east side of your village. Post some footmen there while you build.",
+    "Six footmen guard the holy sword (1), and your own two are not enough. Another army can take it and march straight on to the tomb.",
+    "Only the holy sword breaks the tomb: other blows do nothing. Let a footman carry it and the others keep the zombies off him.",
     "Hold Ctrl and click on the tomb to strike it.",
     "The briefing says 10 people, but the game counts 11. Build huts while the soldiers are away.",
     "Do not turn every man into a soldier: without couples there are no children.",
@@ -239,12 +240,12 @@ static const Advice k_advice[31] = {
     "Three wild cows graze in the west (2).",
     "You own a church and a priest: let him heal, and keep him at home." } },
 [9] = { "Moderate", { { 119, 159, "Magic key" }, { 98, 102, "Magic gate" }, { 82, 96, "Temple" }, { 132, 94, "Fireball" }, { 121, 94, "Mines" }, { 133, 98, "Mines" } }, {
-    "If the apprentice dies, all is lost. Leave him at home until the gate is open and the road is clear.",
+    "The apprentice is the wizard you start with: press R to find them. If they die, all is lost, so leave them at home until the gate is open and the road is clear.",
     "A footman of Wormton guards the key (1). The wall around it opens when he is dead. Bring six footmen or more.",
     "Then carry the key to the gate (2) in the north.",
     "Zombies wait in the north, some of them right before the temple (3). Kill them first.",
-    "There are mines at (5) and (6) and hidden traps beside the road. Go first with a soldier, and lead the apprentice where he walked.",
-    "The scroll (4) teaches the apprentice Fireball." } },
+    "There are mines at (5) and (6) and hidden traps beside the road. Go first with a soldier, and lead your wizard where they walked, to the temple (3).",
+    "The scroll (4) teaches your wizard Fireball." } },
 [10] = { "Hard", { { 144, 69, "Monk" }, { 81, 78, "Dig here" }, { 72, 87, "Lever" }, { 71, 74, "Lever, sword" }, { 61, 65, "Lever" }, { 97, 55, "Cloak" }, { 162, 131, "Tower" } }, {
     "Save up first: the monk (1) wants more than 10,000 gold. Take the shovel from him.",
     "With the shovel, dig at (2). That opens the ruins in the north west.",

@@ -308,6 +308,12 @@
 #define WM_PAINT (0xf)
 #define WM_QUIT (0x12)
 #define WM_RBUTTONDBLCLK (0x206)
+#ifndef WM_LBUTTONDBLCLK
+#define WM_LBUTTONDBLCLK (0x203)
+#endif
+#ifndef WM_APP
+#define WM_APP (0x8000)
+#endif
 #define WM_RBUTTONDOWN (0x204)
 #define WM_RBUTTONUP (0x205)
 #define WM_SETCURSOR (0x20)

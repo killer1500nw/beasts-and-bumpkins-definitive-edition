@@ -12,6 +12,7 @@
 #include "bb.h"
 #include "net.h"
 #include "battle.h"
+#include "walk.h"
 #include "recomp_funcs.h"
 #include <stdlib.h>
 #include <string.h>
@@ -245,6 +246,63 @@ void bb_next_at(void) { uint32_t x = ARG(1), y = ARG(2); sub_00433F10(); g_eax =
 /* The trebuchet takes the order to go somewhere, which the game has for people only. */
 int bb_drives(uint32_t o) { return battle_on() && MEM8(o + 0xD4) == 104 && MEM8(o + 0xF4) == 15; }
 int bb_far(uint32_t type) { return type == 78 || type == 130 || type == 170 || ((type == 122 || type == ARCH || type == CRATE || type == BREEDER) && battle_on()); }
+/* ---- where a computer's village builds ----
+ * One throw within 4 squares of its flag, one within 8, and so on up to 36, and the
+ * first that would do was taken. A path within ten squares had to be there, but anyone's
+ * would do: so a hut went up beside the player's village, joined to the player's own
+ * road. Now it stays within AI_FAR of its flag and only its own paths count, those that
+ * join up with its own buildings; and it keeps as far from a building site of another
+ * village as the game keeps from what is finished. For that it gets more throws. */
+enum { AI_FAR = 18, AI_THROWS = 8, AI_APART = 14, AI_SPAN = 2 * AI_FAR + 25 };
+static struct { uint32_t block; int x, y, any, throws; uint8_t road[AI_SPAN][AI_SPAN]; } g_ai;
+static uint8_t* ai_road(int x, int y) {
+    int u = x - g_ai.x + AI_SPAN / 2, v = y - g_ai.y + AI_SPAN / 2;
+    return u < 0 || v < 0 || u >= AI_SPAN || v >= AI_SPAN || x < 0 || y < 0 || x > 191 || y > 191 ? 0 : &g_ai.road[v][u];
+}
+static int homely(uint32_t o) { uint32_t t = TYPE(MEM8(o + 0xD4)); return !gone(o) && (MEM32(t + 0x40) || MEM32(t + 0x382)); }      /* a building or its site */
+void bb_ai_site(uint32_t block, uint32_t beside) {      /* the search begins, or with 0 it is over */
+    static uint16_t todo[AI_SPAN * AI_SPAN];
+    int n = 0;
+    g_ai.block = 0;
+    if (!block || beside || !MEM32(block)) return;      /* fields and hens go beside their building, as ever */
+    uint32_t flag = MEM32(0x553F90) + 314u * MEM32(block), p = MEM8(block + 0x48);
+    memset(&g_ai, 0, sizeof g_ai);
+    g_ai.block = block; g_ai.x = MEM8(flag + 0xD8); g_ai.y = MEM8(flag + 0xD9);
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) {
+        int x = MEM8(o + 0xD8), y = MEM8(o + 0xD9);
+        if (MEM8(o + 0xF7) != p || abs(x - g_ai.x) > AI_FAR || abs(y - g_ai.y) > AI_FAR || !homely(o)) continue;
+        for (int v = y - 2; v <= y + 2; v++) for (int u = x - 2; u <= x + 2; u++) {
+            uint8_t* r = ai_road(u, v);
+            if (r && !*r && MEM8(CELL(u, v) + 1)) { *r = 1; todo[n++] = (uint16_t)(v * 192 + u); }
+        }
+    }
+    g_ai.any = n;
+    while (n) {
+        int c = todo[--n], x = c % 192, y = c / 192;
+        for (int v = y - 1; v <= y + 1; v++) for (int u = x - 1; u <= x + 1; u++) {
+            uint8_t* r = ai_road(u, v);
+            if (r && !*r && MEM8(CELL(u, v) + 1)) { *r = 1; todo[n++] = (uint16_t)(v * 192 + u); }
+        }
+    }
+}
+int bb_ai_spot(uint32_t ux, uint32_t uy) {
+    int x = (int)ux, y = (int)uy;
+    if (!g_ai.block) return 1;
+    if (abs(x - g_ai.x) > AI_FAR || abs(y - g_ai.y) > AI_FAR) return 0;
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4))
+        if (abs(MEM8(o + 0xD8) - x) < AI_APART && abs(MEM8(o + 0xD9) - y) < AI_APART && MEM8(o + 0xF7) != MEM8(g_ai.block + 0x48) && MEM8(o + 0xF7) < 4 && homely(o)) return 0;
+    return 1;
+}
+uint32_t bb_ai_ring(void) {                /* how much farther the next throw may go: 4, or not yet */
+    if (!g_ai.block) return 4;
+    return ++g_ai.throws % AI_THROWS ? 0 : 4;
+}
+uint8_t bb_ai_road(uint32_t at) {          /* is there a path at this square, for who asks? */
+    if (!g_ai.block || !g_ai.any || !MEM8(at)) return MEM8(at);
+    uint32_t c = (at - CELL(0, 0)) / 12;
+    uint8_t* r = ai_road((int)(c % 192), (int)(c / 192));
+    return r && *r ? MEM8(at) : 0;
+}
 /* Beside woods, water and rocks lies ground one walks on but does not build on,
  * so a fence never quite closed and the wolves came round its end. Fences and
  * gates stand wherever one can walk. */
@@ -531,6 +589,7 @@ static void test_step(uint32_t ticks) {
             for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && MEM8(o + 0xF4) == 2 && !MEM8(o + 0xF7)) { if (MEM32(o + 0x28)) { MEM8(o + 0x108) = 10; once = 1; if (g_net_log) fprintf(stderr, "[test] tick %u: expecting\n", ticks); break; } }
         }
         if (t == 7006 && ticks >= at && ticks % 64 == 0) for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && !MEM8(o + 0xF7)) MEM8(o + 0x100) = MEM8(o + 0x101) = 0x80;      /* fed */
+        if (t == 7009 && ticks >= at && ticks % 16 == 0) for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if ((MEM8(o + 0xD4) == STORE_BAKERY || MEM8(o + 0xD4) == STORE_FARM) && !MEM8(o + 0xF7) && MEM8(o + 0xD8) <= x) MEM16(MEM32(o + 0x38)) = (uint16_t)y;      /* always so full */
         if (at != ticks) continue;
         if (t == 7000) {                   /* the first village's first man goes to be trained */
             uint32_t who = 0, house = 0;
@@ -816,7 +875,9 @@ void bb_manner(void) {                    /* a button beside the face */
             next = MEM32(o + 4);
             if (MEM8(o + 0xD4) == COW && MEM8(o + 0xF2) == LED && MEM32(o + 0x14) == who) cow_free(o, who);
         }
-    if ((ARG(0) & 0xFF) == 2 && ((ARG(1) & 0xFF) == STAND || !ARG(1))) squad_stand(who);
+    if ((ARG(0) & 0xFF) == 2 && (ARG(1) & 0xFF) == STAND) build_sent(who, 1);
+    if ((ARG(0) & 0xFF) == 2 && ((ARG(1) & 0xFF) == STAND || (!ARG(1) && MEM8(who + 0xFC) == STAND))) squad_stand(who);      /* not when the shield goes out */
+    else if ((ARG(0) & 0xFF) == 2) squad_leave(who);
     g_ecx = who;
     sub_00453BA0();
 }
@@ -991,6 +1052,37 @@ static int women_of(uint32_t home) {
     for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xD4) == 103 && MEM32(o + 0x1C) == home && !gone(o) && MEM8(0x5E5EFFu + 292u * MEM8(o + 0xF4)) == 2) n++;
     return n;
 }
+/* ---- who cannot get there ----
+ * With no way to where they are sent, people go as near as they can and count as having
+ * arrived (0x43FE30). For a field, a hen or a cow the game then looks whether they stand
+ * beside it; for the wood, the stone and the rest of a building site it forgot to, and
+ * put them there wherever it was: over rocks and walls, and they never came home again.
+ * They walked round and round their village. Now those of a computer's village give it up,
+ * a site that cannot be reached from its flag is cleared away,
+ * and who was shut out like that is let in again there. A player's builders do as in
+ * 1997: with them one may well have closed the fence round what is being built. */
+int bb_reaches(uint32_t who, int sx, int sy, int gx, int gy);
+static uint32_t g_hopeless;
+static int bars(int x, int y) { return x < 1 || y < 1 || x > 190 || y > 190 || MEM8(CELL(x, y) + 6) || (!(GROUND(x, y) & 4) && !MEM8(CELL(x, y) + 1)); }
+int bb_stranded(uint32_t o, uint32_t beside) {      /* 0: they are there, or it is no matter; 1: give it up; else the square to stand on */
+    enum { REACH = 3 };
+    uint32_t to = MEM32(o + 0x2C), p = MEM8(o + 0xF7);
+    if (beside || !to || MEM8(o + 0xD4) != 103 || MEM32(o + 0x28) == to) return 0;
+    uint32_t t = MEM8(to + 0xD4), b = BLOCK(p);
+    int x = MEM8(o + 0xD8), y = MEM8(o + 0xD9), tx = MEM8(to + 0xD8), ty = MEM8(to + 0xD9);
+    if (p > 3 || MEM32(b + 0x44) == 1 || !MEM32(b) || (abs(x - tx) <= REACH && abs(y - ty) <= REACH)) return 0;
+    int site = t >= 114 && t <= 116;
+    if (MEM8(to + 0xF7) != p || (!site && !MEM32(TYPE(t) + 0x40))) return 0;
+    int gx = site ? tx : (tx + (int)MEM32(TYPE(t) + 0x36E)) & 255, gy = site ? ty : (ty + (int)MEM32(TYPE(t) + 0x372)) & 255;      /* its door */
+    if (bb_reaches(o, x, y, gx, gy)) return 0;
+    uint32_t flag = MEM32(0x553F90) + 314u * MEM32(b);
+    for (int i = 0; i < 25; i++) {
+        int u = MEM8(flag + 0xD8) + i % 5 - 2, v = MEM8(flag + 0xD9) + i / 5 - 2;
+        if (!bars(u, v) && bb_reaches(o, u, v, gx, gy)) return u << 16 | v << 8;
+    }
+    if (site) g_hopeless = to;             /* nor from the village: it is given up after this step */
+    return site;
+}
 /* ---- who has arrived already ---- */
 /* Sent to a building while standing at its door, or to a hen on the same square,
  * the game marks them as arriving and takes the mark away in the next line
@@ -1068,15 +1160,131 @@ uint32_t bb_larder(uint32_t o) {                           /* its stock, if that
     return have;
 #undef KIND_OF
 }
+/* ---- where a load goes ----
+ * Whoever carried wheat or milk took it to the nearest bakery or farm (0x446880), a full
+ * one too, and there it was lost. Now it goes to the nearest with room for all of it,
+ * what others are bringing counted, else to the one with the most room. (0x442DE3) */
+static int store_room(uint32_t q, uint32_t who, int load, int brings) {
+    int room = STORE_HOLDS - MEM16(MEM32(q + 0x38));
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (o != who && MEM32(o + 0x18) == q && MEM8(o + 0xD4) == 103 && MEM8(o + 0xFB) == load && !gone(o)) room -= brings;
+    return room;
+}
+uint32_t bb_store(uint32_t who, uint32_t nearby) {
+    enum { WHEAT = 6, MILK = 0x13 };
+    int load = MEM8(who + 0xFB), type = load == WHEAT ? STORE_BAKERY : STORE_FARM, brings = load == WHEAT ? 3 : 4;
+    if (!nearby || (load != WHEAT && load != MILK) || MEM8(nearby + 0xD4) != type || !MEM32(nearby + 0x38)) return nearby;
+    int most = store_room(nearby, who, load, brings), best = 0;
+    if (most >= brings) return nearby;
+    uint32_t to = nearby;
+    if (most < 0) most = 0;
+    for (uint32_t q = MEM32(0x554F98); q; q = MEM32(q + 4)) {
+        if (q == nearby || MEM8(q + 0xD4) != type || MEM8(q + 0xF7) != MEM8(who + 0xF7) || !MEM32(q + 0x38) || gone(q)) continue;
+        int room = store_room(q, who, load, brings), dx = MEM8(q + 0xD8) - MEM8(who + 0xD8), dy = MEM8(q + 0xD9) - MEM8(who + 0xD9), way = dx * dx + dy * dy;
+        if (room > brings) room = brings;
+        if (room > most || (room == most && to != nearby && way < best)) most = room, best = way, to = q;
+    }
+    if (g_net_log && to != nearby) fprintf(stderr, "[store] tick %u: %u takes load %d to %u,%u, not %u,%u\n", MEM32(0x4842C4), id_of(who), load, MEM8(to + 0xD8), MEM8(to + 0xD9), MEM8(nearby + 0xD8), MEM8(nearby + 0xD9));
+    return to;
+}
+/* ---- expectant mothers ----
+ * From the day a child is on the way until it is born, most of a season, she stays in
+ * her hut. She looked for food and water like anybody, but could not go there, and who
+ * was hungry on the first day starved beside full bakeries. Now it is brought to her:
+ * from where she would have gone, at the same price, and only if there is any. */
+static void buy(uint32_t she, uint32_t from, uint32_t kind) {     /* over the counter, as if she stood there (0x441FC0) */
+    uint32_t a[2] = { from, kind }, was = MEM32(she + 0x2C);
+    MEM32(she + 0x2C) = from;
+    guest(sub_00441FC0, she, 2, a);
+    MEM32(she + 0x2C) = was;
+    if (!MEM16(MEM32(from + 0x38))) guest(sub_00437EE0, from, 0, NULL);      /* it looks empty now */
+}
+static void buy_egg(uint32_t she, uint32_t hen) {                 /* as 0x44095C does it */
+    enum { EGG = 5 };
+    uint32_t p = MEM8(she + 0xF7), price = MEM16(0x55500Au + 0xD00 * p + 2 * EGG), food = 32 + dice(12), pay[2] = { p, price }, show[2] = { she, price }, snd = MEM32(0x5C78E4);
+    guest(sub_00453A80, she, 1, &snd);
+    guest(sub_00454280, she, 1, &food);
+    state(hen, 0);
+    MEM8(hen + 0xF5) = 20;
+    guest(sub_00437EE0, hen, 0, NULL);
+    guest(sub_0041AEF0, 0x554FB8, 2, pay);
+    MEM32(she + 0x96) -= price;
+    if (p == LOCAL) guest(sub_0041E180, 0x5EACA8, 2, show);
+    MEM32(0x555C38u + 0xD00 * p)++;
+    MEM32(0x555C2Cu + 0xD00 * p) += price;
+}
+static void dip(uint32_t she, uint32_t pond) {                    /* a pond costs nothing (0x440C51) */
+    uint32_t a[4] = { MEM8(pond + 0xD8), MEM8(pond + 0xD9), 0x2D, 1 }, drink = 0x30, snd = MEM32(0x5E474C);
+    guest(sub_00453A80, she, 1, &snd);
+    MEM8(pond + 0x101) = 0;
+    guest(sub_00421A80, 0x5E470C, 4, a);
+    guest(sub_004542D0, she, 1, &drink);
+}
+static void expecting(uint32_t she) {
+    enum { WANTS = 0x60, WELL = 1, BAKERY = 7, BREWERY = 9, FARM = 18, HEN = 111, LAID = 0x5C, POND = 144 };
+    uint32_t p = MEM8(she + 0xF7), at, best = 0;
+    int food = MEM8(she + 0x100), drink = MEM8(she + 0x101), least = 1 << 20;
+    if (food < WANTS && (at = ask(sub_00446110, she, 0, NULL)) != 0) {       /* the nearest, with bb_larder */
+        if (MEM8(at + 0xD4) == HEN) buy_egg(she, at);
+        else buy(she, at, MEM8(0x6638C7 + 914 * MEM8(at + 0xD4)));
+        drink = MEM8(she + 0x101);         /* milk is both */
+    }
+    if (drink >= WANTS) return;
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) if (MEM8(o + 0xF7) == p && !gone(o)) {
+        uint32_t kind = MEM8(0x6638C7 + 914 * MEM8(o + 0xD4));
+        int pond = MEM8(o + 0xD4) == POND && MEM8(o + 0x101) == 3 && !MEM8(o + 0xEA);
+        int sold = (kind == WELL || kind == BREWERY) && MEM32(o + 0x38) && MEM16(MEM32(o + 0x38));
+        int d = away(she, o) + (kind == BREWERY ? 1000 : 0);      /* ale only where there is nothing else */
+        if ((pond || sold) && d < least) least = d, best = o;
+    }
+    if (!best) return;
+    if (MEM8(best + 0xD4) == POND) dip(she, best);
+    else buy(she, best, MEM8(0x6638C7 + 914 * MEM8(best + 0xD4)));
+}
+/* ---- sent somewhere, and then forgotten ----
+ * Whoever was sent somewhere was told to stand still there as well (0x43FB1E), and that
+ * order keeps from looking for food too: a villager sent for a walk stood until she
+ * starved, unless the hand button was pressed. Now it wears off for villagers and
+ * builders: at once when one is hungry or thirsty, else after a few seconds, longer
+ * while they are chosen. The hand button's own order wears off too, after two minutes
+ * or with hunger or thirst: it is easily pressed on one who was free already. */
+#define SENT(o) MEM8((o) + 0x137)          /* squad.c's REST, which only soldiers use */
+enum { BY_HAND = 0x20, WAIT_HAND = 89, BY_HAND_OLD = 0xF0, WALKED = 0xA0, EACH_WAIT = 32, WAIT = 5, WAIT_CHOSEN = 19 };      /* in 32 steps, a second and a third */
+static int worker(uint32_t o) { uint8_t j = MEM8(o + 0xF4); return MEM8(o + 0xD4) == 103 && !(MEM32(o + 0x9C) & 0x200000) && (j == 1 || j == 2 || j == 4); }
+void build_sent(uint32_t o, int by_hand) { if (worker(o)) SENT(o) = by_hand ? BY_HAND : WALKED; }
+static void back_to_work(uint32_t o) {
+    uint32_t p = MEM8(o + 0xF7), b = BLOCK(p);
+    if (SENT(o) == BY_HAND_OLD) SENT(o) = BY_HAND;
+    int hungry = MEM8(o + 0x100) < 0x60 || MEM8(o + 0x101) < 0x60, chosen = 0, hand = SENT(o) >= BY_HAND && SENT(o) <= BY_HAND + WAIT_HAND, walked = SENT(o) >= WALKED && SENT(o) <= WALKED + WAIT_CHOSEN;      /* else from an older save */
+    if (MEM8(o + 0xFC) != STAND || !(hungry || walked || hand)) return;
+    if (MEM8(o + 0xF2) || MEM8(o + 0xF6) || MEM32(o + 0x18) || MEM8(o + 0xFB) == 13 || MEM32(o + 0x6E) || MEM32(o + 0x72) || (MEM8(o + 0x11D) && MEM8(o + 0xF1) < MEM8(o + 0xF0))) return;
+    if (MEM32(b + 0x44) != 1) return;                          /* a person's village */
+    for (uint32_t c = MEM32(0x554F98); c; c = MEM32(c + 4)) if (bb_led(c) && MEM32(c + 0x14) == o) return;
+    for (uint32_t i = 0; i < MEM8(b + 0x451) && i < 32; i++) chosen |= MEM32(b + 0x452 + 4 * i) == id_of(o);
+    if (!hungry && SENT(o) < (hand ? BY_HAND + WAIT_HAND : WALKED + (chosen ? WAIT_CHOSEN : WAIT))) { SENT(o)++; return; }
+    SENT(o) = 0;
+    MEM8(o + 0xFC) = 0;                                        /* as the button does it */
+}
+void build_mothers(void) {                 /* after each step of the world, in the story too */
+    uint32_t lost = g_hopeless;
+    g_hopeless = 0;
+    if (MEM32(G_MODE) != 2) return;
+    if (lost && !gone(lost)) take(lost);
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4))
+        if ((MEM32(0x4842C4) + id_of(o)) % EACH_WAIT == 0 && MEM8(o + 0xF7) < 4 && worker(o) && !gone(o) && MEM8(0x5E5CC3) != 18) back_to_work(o);
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4))
+        if (MEM8(o + 0xD4) == 103 && MEM8(o + 0x108) && (MEM32(0x4842C4) + id_of(o)) % 64 == 0 && MEM8(o + 0xF7) < 4 && !gone(o) && (int16_t)MEM16(o + 0xA0) > 0) expecting(o);
+}
 /* ---- couples ---- */
 /* A woman with a hut takes a man (0x4464B0), and several may have the same one: so
  * a village with few men still grows, and that stays. But she took the last on the
  * list, though he lived with another and somebody else was single, and the one he
  * left, or who outlived him, kept his name for ever and never looked again. */
 static int sex_of(uint32_t o) { return MEM8(0x5E5EFFu + 292u * MEM8(o + 0xF4)); }
+/* May he be a father, as the game has it? A village man, a builder and a tax man may, a fighter may not. */
+int build_man(uint32_t o) { return MEM8(o + 0xD4) == 103 && sex_of(o) == 1 && !gone(o) && !(MEM32(o + 0x9C) & 0x200000); }
 /* Whom she may take, as the game asks it, and who has nobody. */
 static int single(uint32_t o, uint32_t p) {
-    return MEM8(o + 0xD4) == 103 && MEM8(o + 0xF7) == p && sex_of(o) == 1 && !gone(o) && !MEM32(o + 0x30) && !(MEM32(o + 0x9C) & 0x200000);
+    return build_man(o) && MEM8(o + 0xF7) == p && !MEM32(o + 0x30);
 }
 /* Before she thinks of him (0x442CD2): is he still hers? */
 void bb_couple(uint32_t she) {
@@ -1095,11 +1303,19 @@ void bb_couple(uint32_t she) {
  * told is forgotten; only while he was chosen it let him be. So those who took mission
  * 18's cow to the healer turned back again and again. Now she does not call him while he
  * leads a cow or a prisoner, is on his way to where he was sent, or stands where he was
- * told to, far from home. In that mission only: elsewhere it is as in 1997. (0x442D4C) */
+ * told to, far from home. In that mission only: elsewhere it is as in 1997.
+ * And her wish, 64 and up to 100 more, always outdid hunger and thirst, 96 at most: a starving
+ * man was called back on his way to an egg, again and again. Now it waits, everywhere, while
+ * either of them is so hungry or thirsty that it begins to hurt. (0x442D4C) */
+static int in_need(uint32_t o) { enum { NEED = 0x20 }; return MEM8(o + 0x100) < NEED || MEM8(o + 0x101) < NEED; }
+/* Is it night, for one who may look for food, water or a church? By night nobody did: a
+ * woman dying of thirst beside a well went home to bed. Now those in need still do. (0x442C8C) */
+uint32_t bb_dark(uint32_t o) { return in_need(o) ? 0 : MEM32(0x484288); }
 void bb_call(void) {
     enum { AFIELD = 16 };
     uint32_t he = ARG(0), home = MEM32(g_ecx + 0x1C);
     int busy = MEM8(he + 0xFB) == 13;
+    if (in_need(he) || in_need(g_ecx)) { RET(0, 2); return; }
     if (MEM8(0x5E5CC3) != 18 || battle_on() || quick_on()) { sub_00446300(); return; }
     if (MEM8(he + 0xFC) == STAND && MEM8(he + 0xF7) != 4) {
         if (MEM8(he + 0x11D) && MEM8(he + 0xF1) < MEM8(he + 0xF0)) busy = 1;
@@ -1313,7 +1529,7 @@ int build_order_ok(const uint8_t* m) {
     uint32_t id;
     switch (m[0]) {
     case ORDER_BUILD: return m[5] < 232 && COST(m[5]) && m[6] < 192 && m[7] < 192;
-    case ORDER_CLEAR: return m[5] < 192 && m[6] < 192;
+    case ORDER_CLEAR: case ORDER_PATH: return m[5] < 192 && m[6] < 192;
     case ORDER_REMOVE: memcpy(&id, m + 6, 4); return id < 5000 || id == 0xFFFFFFFFu;
     case ORDER_TRAIN: case ORDER_SHELTER: memcpy(&id, m + 6, 4); return id < 5000;
     case ORDER_KILL: return (m[6] | m[7] << 8) < 5000 && (m[8] | m[9] << 8) < 5000;
@@ -1325,6 +1541,7 @@ void build_order(const uint8_t* m) {
     if (!build_order_ok(m) || m[4] > 3) return;
     if (m[0] == ORDER_BUILD) build_do(m[4], m[5], m[6], m[7], m[8]);
     else if (m[0] == ORDER_CLEAR) clear_do(m[4], m[5], m[6], m[7]);
+    else if (m[0] == ORDER_PATH) squad_path(m[4], m[5], m[6]);
     else if (m[0] == ORDER_KILL) kill_do(m[4], obj(m[6] | (uint32_t)m[7] << 8), obj(m[8] | (uint32_t)m[9] << 8));
     else if (m[0] == ORDER_TRAIN) { memcpy(&id, m + 6, 4); train_do(m[4], obj(id)); }
     else if (m[0] == ORDER_SHELTER) { memcpy(&id, m + 6, 4); shelter_do(m[4], obj(id)); }
