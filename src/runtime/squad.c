@@ -7,7 +7,8 @@
  * the other, and go on to where they were sent when it is over.
  *
  * For what a person commands, and for the computer's villages too in Quick
- * Play and battles; in the story the enemies keep the rules of 1997. All of
+ * Play and battles; in the story the enemies keep the rules of 1997, but for one
+ * thing: on a raid they no longer walk past armed men (see raiders). All of
  * it happens in the step of the world and is kept in the world: it comes out the
  * same on every computer, and save states have it.
  */
@@ -173,11 +174,73 @@ static void walks_step(void) {
     }
 }
 
+/* ---- raiders in the story ----
+ * A computer's village sends its soldiers to a square near the other's flag, and
+ * then at one of its people or buildings (0x428010). On the way they looked at
+ * nobody: they walked past the guards posted against them, who came running
+ * after. Now a raider who comes near an armed man fights him, and when it is over
+ * goes on. Whom he can not get to he soon leaves alone. He takes no other order meanwhile:
+ * the village gives one every few seconds. MODE is HALT or PASS here, REST the time left. */
+enum { HALT = 0xA6, PASS, PATIENCE = 20, IGNORES = 40, NOWHERE = 0xFFFF };
+static int raider(uint32_t o) {
+    uint32_t p = MEM8(o + 0xF7), f = MEM8(o + 0xF4);
+    if (p > 3 || g_off || MEM32(G_MODE) != 2 || ours(p) || MEM8(o + 0xD4) != 103 || !(MEM32(o + 0x9C) & FIGHTER)) return 0;
+    if (f != 6 && f != 7 && f != 8 && f != 16 && f != 19) return 0;
+    return !MEM32(BLOCK(p) + 0x44) && !(MEM32(BLOCK(p) + 0xC00) & 2);      /* those who raid at all */
+}
+static int armed_foe(uint32_t o, uint32_t e) { return MEM8(e + 0xD4) == 103 && MEM32(e + 0x9C) & FIGHTER && alive(e) && team(e) != team(o); }
+static uint32_t in_his_way(uint32_t o) {
+    uint32_t best = 0;
+    int least = 1000;
+    for (uint32_t e = MEM32(0x554F98); e; e = MEM32(e + 4)) {
+        if (!armed_foe(o, e) || flees(e)) continue;
+        int d = far_(X(o), Y(o), e), at_me = FOE_OF(e) == o;
+        if (d > (at_me && MEM8(o + 0x12C) > PASSING ? MEM8(o + 0x12C) : PASSING)) continue;
+        if (MODE(o) == PASS && d > 1) continue;
+        d = d * 2 - at_me;
+        if (d < least) least = d, best = e;
+    }
+    return best;
+}
+static void raid_on(uint32_t o) { uint32_t to = SPOT(o); if (MODE(o) != PASS) MODE(o) = 0; SPOT(o) = NOWHERE; if (to != NOWHERE) walk(o, to); }
+static void raid_think(uint32_t o) {
+    uint32_t e = FOE_OF(o), f = MEM8(o + 0xF2), to;
+    if (MODE(o) != HALT && MODE(o) != PASS) MODE(o) = 0;
+    if ((f && f != 7) || MEM8(o + 0xF6) || MEM8(o + 0xFB) || MEM32(o + 0x18) || MEM32(o + 0x10) || MEM32(o + 0x28) || MEM32(o + 0x9C) & 0xC000000 || HEALTH(o) < 20) { MODE(o) = 0; return; }
+    if (MODE(o) == PASS && (!REST(o) || !--REST(o))) MODE(o) = 0;
+    if (MODE(o) == HALT && e) {
+        if (armed_foe(o, e) && !flees(e)) {
+            if (far_(X(o), Y(o), e) <= reach(o) && MEM32(0x4842C4) / EACH % 16) return;      /* a fight has its time, but not for ever: he may stand behind a wall */
+            if (REST(o) && REST(o) <= PATIENCE && --REST(o)) return;
+            MODE(o) = PASS; REST(o) = IGNORES;
+        }
+        charge(o, 0);
+        if (MODE(o) == PASS) { raid_on(o); return; }
+        e = 0;
+    }
+    if (MODE(o) != HALT) {
+        if (e && (armed_foe(o, e) || far_(X(o), Y(o), e) <= reach(o))) return;   /* has his fight */
+        if (!e && still(o)) return;                                               /* he is there, and looks round as ever */
+        to = e ? NOWHERE : (uint32_t)(MEM8(o + 0xDD) | MEM8(o + 0xDE) << 8);
+    }
+    else to = SPOT(o);
+    uint32_t foe = in_his_way(o);
+    if (foe) { MODE(o) = HALT; REST(o) = PATIENCE; SPOT(o) = (uint16_t)to; charge(o, foe); }
+    else if (MODE(o) == HALT) raid_on(o);
+}
+/* His village's order: later, if he is in a fight. */
+static int raid_waits(uint32_t o, uint32_t to) {
+    if (!raider(o) || MODE(o) != HALT || !FOE_OF(o) || HEALTH(o) < 20) return 0;
+    SPOT(o) = (uint16_t)to;
+    return 1;
+}
+
 /* ---- orders ---- */
 /* Sent somewhere. The same place again, or away from a fight: he goes and does not stop. */
 void bb_walk(void) {
     uint32_t o = g_ecx, x = ARG(0) & 0xFF, y = ARG(1) & 0xFF;
     walk_drop(o);
+    if (raid_waits(o, x | y << 8)) { RET(0, 3); return; }
     if (soldier(o)) {
         int again = (!still(o) && abs((int)x - MEM8(o + 0xDD)) < 3 && abs((int)y - MEM8(o + 0xDE)) < 3);
         MODE(o) = FOE_OF(o) || again ? GO : 0;
@@ -189,6 +252,7 @@ void bb_walk(void) {
 void bb_charge(void) {                    /* an enemy was picked for him */
     uint32_t o = g_ecx;
     walk_drop(o);
+    if (raid_waits(o, NOWHERE)) { RET(0, 3); return; }
     if (soldier(o)) { MODE(o) = ARG(0) ? TOLD : 0; SPOT(o) = 0; REST(o) = 0; }
     sub_0043F440();
 }
@@ -339,8 +403,12 @@ void squad_step(void) {
     g_foes = 0;
     for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) {
         if (MEM8(o + 0xD4) == 103 && !(MEM32(o + 0x9C) & FIGHTER) && MODE(o) >= GUARD && MODE(o) <= TOLD) { MODE(o) = 0; SPOT(o) = 0; }      /* a soldier no more */
-        if (soldier(o) && (tick + id_of(o)) % EACH == 0) any = 1;
+        if ((tick + id_of(o)) % EACH == 0 && soldier(o)) any = 1;
         if (g_foes < MOST && alive(o)) { g_foe[g_foes].o = o; g_foe[g_foes].by = 0; g_foe[g_foes++].team = (uint8_t)team(o); }
+    }
+    for (uint32_t o = MEM32(0x554F98), next; o; o = next) {
+        next = MEM32(o + 4);
+        if ((tick + id_of(o)) % EACH == 0 && raider(o) && HEALTH(o) > 0 && !(MEM32(o + 0x9C) & 0x801000)) raid_think(o);
     }
     if (!any) return;
     for (int i = 0; i < g_foes; i++) {     /* who fights whom */

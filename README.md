@@ -136,9 +136,15 @@ These were in the original game, and are fixed everywhere, the missions included
 - **Hit on the way, they walked on.** Now they hit back, and then go on to where they were sent
 - **They ran after one who fled** for ever, and left the others alone. Now they let go of someone badly hurt who runs
 - **Footmen beat the tree instead of the enemy.** A footman reaches two squares, but his mace stopped at the first square with anything on it. With a tree between him and the enemy he struck the tree for ever, and it takes no harm. Now the mace gets past trees and rocks. Walls and buildings still stop it
+- **Lawbreakers starved** with food and water in the village, because they always went to church first. Now church waits while
+  they are badly hungry or thirsty
+- **Priests walked up to the enemy** to bury whoever lay beside them. Now they leave a body alone while armed enemies or beasts are within ten squares of it, and bury it when those are gone
+- **Raiders walked past your guards** without a look, and fought only when they had arrived. Now they stop and fight the armed men they meet
 
 **Finding the way**
 
+- **Builders were shut in** by a second building put right up to the doorway they stood in, and starved there. Now they step out at the nearest open square
+- **Enemies turned invisible** when a villager they had picked out finished work at a building site: the game mixed them up with the pile of wood or stone, and drew them again only as a body
 - **Soldiers sent very far stood still**, as if they had not heard the order
 - **The game stopped for a moment** while it looked for a long way, or for one that did not exist
 - **Villagers squeezed past the corners** of buildings and between trees. Now they do so only when there is no other way

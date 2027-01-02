@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.2
+
+- Fixed, from 1997: villagers with little respect for the law starved or died of thirst with food and water in the village, because they always went to church first. Now church waits while they are badly hungry or thirsty and can find something to eat or drink
+- Fixed, a fault of ours: in mission 10 nobody could reach the shovel after the monk was paid. He opens his yard at its corner, and our rule that fences are closed at corners kept it shut. Fences that belong to a mission's map and cannot be broken are now passed as in 1997
+- **Guards can stop a raid**: in the story, raiders walked past every soldier on their way and fought only when they had arrived. Now they stop and fight armed men within six squares, and go on with the raid if they win
+- Fixed, a fault of 1997: raiders who fought near mission 11's demon called it to help, long before the magic key was taken
+- **Priests leave a body alone while enemies are near it**, and bury it once they are gone. In 1997 a priest went to the nearest body whoever stood beside it
+- **Nobody is shut in between buildings any more.** Who built a house stood in its doorway, and with another house built right up to it they could not get out, and starved. Now they step out at the nearest open square. Saves with somebody stuck like that are put right too
+- **Enemies no longer turn invisible**, a fault of 1997: an enemy who picked out a villager at work on a building site was marked as the used-up pile when the work was done, and was not drawn until he died. The real pile could stay taken, and the building unfinished. Saves with somebody invisible are put right too
+- Mission 10's objective no longer gives away how to get past the giants. The tips still do
+- Mission 11's tips now show where the demon stands and how near one may go. They said that only taking the key wakes it, but it goes for anyone within 12 squares
+- Mission 12's tips now say to send the knights straight down to the bombers' cave as soon as the mission starts, and how to reach the Bomberman: the temple in the circle of trees, and cutting a way in with Ctrl and a click
+- The tips for mission 13 now say that anybody can take the scroll, and that all your priests then know the spell
+
 ## 1.4.1
 
 - Fixed, a fault of 1997: an expectant mother stays in her hut until the child is born and could not go for food or water, so she could starve while bread and eggs were waiting. Now she gets both at home and pays as usual, if the village has any

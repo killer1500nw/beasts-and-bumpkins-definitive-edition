@@ -90,11 +90,12 @@ const char* goals_now(Goal* g, int* n) {
         say = a == 0 ? "Beat the footman who guards the key in the north west." : a == 2 ? "Pick up the magic key." : a == 5 ? "Take the key to the magic gate in the north." : "Lead the apprentice, your wizard, to the temple behind the gate.";
         life(201, PERSON, "Apprentice (your wizard)"); done("Magic key", a >= 5); done("Gate opened", a >= 10);
         break;
-    case 10:
-        say = a < 5 ? "Buy the shovel from the monk near your village, for 10,000 gold." : a < 7 ? "Dig with the shovel at the walled ruins in the north west." :
-              b < 3 ? "Pull the three levers in the ruins." : "Find the cloak of invisibility, then destroy the tower in the south.";
+    case 10:                                                      /* how is for the tips to tell, not for this */
+        say = "Find a way to become invisible to get past the giants, and destroy the tower in the south.";
         if (a >= 1 && a < 5) money(10001);
-        done("Way into the ruins", a >= 7); done("Three levers pulled", b >= 3); done("Tower of Knowledge", !there(2, 75));
+        if (a >= 7) done("Way into the ruins", 1);
+        if (b >= 3) done("Three levers pulled", 1);
+        done("Tower of Knowledge", !there(2, 75));
         break;
     case 11: say = "Destroy Bearton in the north west."; village(1, "Bearton", 1); done("Fountain of Youth (extra)", a == 15); break;
     case 12:
@@ -253,25 +254,27 @@ static const Advice k_advice[31] = {
     "Pull the levers (3), (4) and (5). The third opens the gate to the temple, and the temple leads to the cloak of invisibility (6).",
     "Six giants stand near the tower (7). Do not fight them: whoever wears the cloak walks past them.",
     "Hold Ctrl and click on the tower to strike it. When it falls, you have won." } },
-[11] = { "Moderate", { { 36, 68, "Bearton" }, { 58, 9, "Magic key" }, { 50, 22, "Fountain" }, { 99, 36, "Wild cows" }, { 35, 11, "Gold" } }, {
+[11] = { "Moderate", { { 36, 68, "Bearton" }, { 58, 9, "Magic key" }, { 50, 22, "Fountain" }, { 99, 36, "Wild cows" }, { 35, 11, "Gold" }, { 98, 88, "Demon" } }, {
     "From here on you can build a church, an Archers Guild and a Knights Guild. The Knights Guild needs the Archers Guild first.",
     "Four or five knights with a priest behind them are enough for Bearton (1), if you go early.",
     "If they come first, meet them at home. Priests heal your men there.",
     "The key (2) opens the way to the Fountain of Youth (3), which makes your men fresh again. You can win without it.",
-    "Beware: taking the key wakes a demon in the south, not far from your village.",
+    "Beware of the demon (6) south of your village. It goes for anyone within 12 squares, and nothing hurts it: build and fight well away from it. Taking the key sets it loose.",
     "Three wild cows (4) and gold (5) wait in the north." } },
-[12] = { "Hard", { { 24, 44, "Bomberman" }, { 32, 42, "Pad" }, { 92, 45, "Temple" }, { 56, 41, "Your tower" }, { 55, 128, "Enemy tower" }, { 103, 138, "Bomber cave" } }, {
-    "Enemy bombers come out of a cave (6) and want your tower (4). Put some knights beside the cave and strike them as they appear.",
-    "Your Bomberman (1) sits on an island. Somebody must stand on the pad (2). The temple (3) leads there.",
-    "Then bring him through the island's temple. He comes out at (3), and ogres and knights may wait for him: have your own knights there first.",
-    "Archers, horsemen and footmen guard the enemy tower (5). Clear them away before the Bomberman goes near.",
+[12] = { "Hard", { { 24, 44, "Bomberman" }, { 32, 42, "Pad" }, { 92, 45, "Temple" }, { 56, 41, "Your tower" }, { 55, 128, "Enemy tower" }, { 103, 138, "Bomber cave" }, { 97, 57, "Trees to cut" } }, {
+    "As soon as the mission starts, send your knights straight down to the cave (6) and attack any bomber they meet. The first one comes out within seconds.",
+    "Leave some knights beside the cave: more bombers follow, and they want your tower (4).",
+    "To get to your Bomberman (1), find the circle of trees in the east, past the water. Inside is a temple (3). Ogres and wasps are near: send knights.",
+    "Cut a way in at (7): with a knight chosen, hold Ctrl and click on a tree. One tree is enough.",
+    "Right click on the temple, and it takes your knight to the island. Stand on the pad (2) to open the Bomberman's walls, then bring him back through the island's temple.",
+    "Clear the guards away from the enemy tower (5) before the Bomberman goes near.",
     "Hold Ctrl and click on the tower with the Bomberman. If he dies earlier, the mission is lost.",
     "Save before each of these steps." } },
 [13] = { "Moderate", { { 65, 156, "Monk" }, { 60, 157, "Scroll" }, { 73, 27, "Biggunton" }, { 44, 57, "Gold" }, { 52, 83, "Gold" }, { 28, 96, "Gold" }, { 58, 98, "Gold" } }, {
     "The monk (1) wants more than 10,000 gold. You begin with exactly 10,000, so pick up a treasure on the way: (4), (5), (6) or (7).",
-    "Wolves, wasps and mines are on the road south. Send two or three footmen ahead of the priest.",
-    "The spell is for a priest. He must take the scroll (2) himself.",
-    "Then he walks to Biggunton (3) and casts Cause Plague on their people. They pass it on to each other.",
+    "Wolves, wasps and mines are on the road south, so send two or three footmen together.",
+    "Anybody can take the scroll (2): right click on it. Then all your priests know the spell, so they can stay home until then.",
+    "Send a priest to Biggunton (3) to cast Cause Plague on their people. They pass it on to each other.",
     "Go early: Biggunton is still small then. A second priest makes it quicker.",
     "You win when only one of them is left. Keep your sick priest away from home." } },
 [14] = { "Hard", { { 112, 67, "Church" }, { 71, 21, "Zombie tomb" }, { 77, 95, "Zombie tomb" }, { 112, 15, "Holy sword" }, { 58, 69, "Gold" } }, {

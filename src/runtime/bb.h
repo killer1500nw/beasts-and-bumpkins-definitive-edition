@@ -249,6 +249,7 @@ extern int g_quick_seed;                  /* --quick N: the same field each time
 int  quick_on(void);
 int  bb_safe(uint32_t o);
 void build_mothers(void);                 /* build.c: who expects a child gets food and water at home, who was sent somewhere goes back to work */
+void build_priests(void);                 /* build.c: a priest turns round when enemies come to the body */
 void build_sent(uint32_t who, int by_hand); /* build.c: told to stand where he was sent, or by the hand button */
 void squad_step(void);                    /* squad.c: soldiers fight as a group */
 void squad_stand(uint32_t o);             /* the hand button, its number in ARG(1) */

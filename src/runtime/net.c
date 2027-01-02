@@ -493,7 +493,7 @@ void bb_net_step(void) {
     uint32_t count = MEM32(STEPS);
     world_in(); sub_0040CD60();
     if (net_live && MEM32(STEPS) != count) g_new_world = 1;      /* some maps bring their own count, a higher one */
-    if (!net_live || !g_new_world) { battle_step(); squad_step(); build_mothers(); }
+    if (!net_live || !g_new_world) { battle_step(); squad_step(); build_priests(); build_mothers(); }
     world_out();
     g_step_left = MEM32(STEPS); g_step_known = 1;
     if (!g_in_world) battle_show();

@@ -1264,13 +1264,93 @@ static void back_to_work(uint32_t o) {
     SENT(o) = 0;
     MEM8(o + 0xFC) = 0;                                        /* as the button does it */
 }
+/* ---- the dead, and those who killed them ----
+ * By day a priest goes to the nearest body within twenty squares, to bury it (0x446CB0), and never
+ * asked who stands there: he walked up to the enemies, ran from them, and came back. A body with an armed
+ * enemy or a beast within ten squares is left alone until they are gone; and he turns
+ * round when they come while he is on his way, unless he is chosen: then he does as he is told. */
+enum { BODY = 58, HOLY = 3, GRAVE = 10 };
+int bb_unsafe(uint32_t body, uint32_t priest) {
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) {
+        uint32_t t = MEM8(o + 0xD4);
+        if ((t != 103 && t != 104) || MEM32(o + 0x9C) & 0x2001000 || (int16_t)MEM16(o + 0xA0) <= 0) continue;
+        if (t == 103 && (!(MEM32(o + 0x9C) & 0x200000) || !MEM8(o + 0xF3))) continue;       /* a priest has the soldiers' mark, and no weapon */
+        if (battle_team(MEM8(o + 0xF7)) == battle_team(MEM8(priest + 0xF7))) continue;
+        if (abs(MEM8(o + 0xD8) - MEM8(body + 0xD8)) <= GRAVE && abs(MEM8(o + 0xD9) - MEM8(body + 0xD9)) <= GRAVE) return 1;
+    }
+    return 0;
+}
+void build_priests(void) {
+    uint32_t tick = MEM32(0x4842C4);
+    for (uint32_t o = MEM32(0x554F98), next; o; o = next) {
+        next = MEM32(o + 4);
+        if (MEM8(o + 0xD4) != 103 || MEM8(o + 0xF4) != HOLY || (tick + (o - MEM32(0x553F90)) / 314) % 8) continue;
+        uint32_t body = MEM32(o + 0x18), p = MEM8(o + 0xF7);
+        if (!body || MEM8(body + 0xD4) != BODY || MEM8(o + 0xF2) || !MEM8(o + 0x11D) || (int16_t)MEM16(o + 0xA0) <= 0 || MEM32(o + 0x9C) & 0x1001000) continue;
+        if (p < 8 && MEM8(o + 0x12D) >> p & 1) continue;
+        if (bb_unsafe(body, o)) { uint32_t a[3] = { MEM8(o + 0xD8), MEM8(o + 0xD9), 0 }; guest(sub_0043FAE0, o, 3, a); }      /* 0: he keeps his order to bury */
+    }
+}
+/* ---- the demon that stands guard ----
+ * Whoever fights calls all of his village within ten squares to help (0x445FF0),
+ * and never asked who they are. In mission 11 a demon of Bearton stands in the
+ * south until the magic key is taken: a raid that was met near it brought it
+ * along. One that is to stay (0x400000) and cannot be hurt (0x800000) waits for
+ * the script, which sets it loose, or for whoever comes in its own sight. */
+int bb_sleeper(uint32_t o) { return MEM8(o + 0xD4) == 104 && (MEM32(o + 0x9C) & 0xC00000) == 0xC00000; }
+/* ---- who is shut in by houses ----
+ * Who has built a house stands in its door when it is done. With another built right up to that door
+ * there is no free square beside them: they stood there until they starved. They get out
+ * at the nearest open square with a way to their flag. Only who stands on a house's own square:
+ * within a fence or a wall the ground is free, and they stay there. */
+static void let_out(uint32_t o) {
+    enum { FAR_OUT = 12 };
+    int x = MEM8(o + 0xD8), y = MEM8(o + 0xD9);
+    uint32_t p = MEM8(o + 0xF7), best = 0;
+    if (p > 3 || !MEM32(BLOCK(p)) || MEM32(o + 0x28) || MEM32(o + 0x2C) || MEM8(o + 0xF2) || MEM8(o + 0xF6) || MEM8(o + 0xFB) || MEM32(o + 0x9C) & 0x3001000) return;
+    if (x < 2 || y < 2 || x > 189 || y > 189 || !MEM8(CELL(x, y) + 6)) return;
+    for (int i = 0; i < 9; i++) if (i != 4 && !bars(x + i % 3 - 1, y + i / 3 - 1)) return;
+    uint32_t flag = MEM32(0x553F90) + 314u * MEM32(BLOCK(p));
+    for (int r = 2; r <= FAR_OUT && !best; r++) {
+        int least = 1 << 30;
+        for (int v = y - r; v <= y + r; v++) for (int u = x - r; u <= x + r; u++) {
+            int d = (u - x) * (u - x) + (v - y) * (v - y);
+            if ((abs(u - x) != r && abs(v - y) != r) || d >= least || bars(u, v) || !bb_reaches(o, u, v, MEM8(flag + 0xD8), MEM8(flag + 0xD9))) continue;
+            least = d; best = (uint32_t)(u << 8 | v);
+        }
+    }
+    if (!best) return;
+    uint32_t a[2] = { best >> 8, best & 255 };
+    guest(sub_0043F970, o, 2, a);
+}
+/* ---- the invisible ----
+ * Whoever saws or breaks stone at a site keeps its pile at +0x14, and marks that as used up
+ * when done. An enemy who picked them out (0x4473A0) wrote himself there, so he was the one
+ * marked: with a pile's action nobody has a picture, and the pile stayed taken for good. Now
+ * what somebody has in hand is left alone, a body a priest carries too. (0x447491, 0x44749C) */
+int bb_in_hand(uint32_t o) { uint32_t q = MEM32(o + 0x14); return q && MEM8(q + 0xD4) != 103 && MEM8(q + 0xD4) != 104; }
+static void unseen(void) {                 /* and for games saved with it */
+    enum { PILE = 0x3C, PILES = 0x42, EACH = 64 };
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4)) {
+        uint8_t t = MEM8(o + 0xD4), a = MEM8(o + 0xF2);
+        if (a < PILE || a > PILES || gone(o)) continue;
+        if (t == 103) { state(o, 0); guest(sub_00437EE0, o, 0, NULL); continue; }
+        if (t < 114 || t > 116 || (a != 0x3C && a != 0x3E && a != 0x41) || (MEM32(0x4842C4) + id_of(o)) % EACH) continue;
+        uint32_t q = MEM32(0x554F98);
+        while (q && !(MEM8(q + 0xD4) == 103 && MEM32(q + 0x14) == o && MEM8(q + 0xF2) >= 9 && MEM8(q + 0xF2) <= 11 && !gone(q))) q = MEM32(q + 4);
+        if (!q) state(o, 0);               /* nobody works on it */
+    }
+}
 void build_mothers(void) {                 /* after each step of the world, in the story too */
     uint32_t lost = g_hopeless;
     g_hopeless = 0;
     if (MEM32(G_MODE) != 2) return;
+    unseen();
     if (lost && !gone(lost)) take(lost);
     for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4))
         if ((MEM32(0x4842C4) + id_of(o)) % EACH_WAIT == 0 && MEM8(o + 0xF7) < 4 && worker(o) && !gone(o) && MEM8(0x5E5CC3) != 18) back_to_work(o);
+    for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4))
+        if (MEM8(o + 0xD4) == 103 && (MEM32(0x4842C4) + id_of(o)) % 64 == 0 && !gone(o) && (int16_t)MEM16(o + 0xA0) > 0) let_out(o);
     for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4))
         if (MEM8(o + 0xD4) == 103 && MEM8(o + 0x108) && (MEM32(0x4842C4) + id_of(o)) % 64 == 0 && MEM8(o + 0xF7) < 4 && !gone(o) && (int16_t)MEM16(o + 0xA0) > 0) expecting(o);
 }
@@ -1311,6 +1391,11 @@ static int in_need(uint32_t o) { enum { NEED = 0x20 }; return MEM8(o + 0x100) < 
 /* Is it night, for one who may look for food, water or a church? By night nobody did: a
  * woman dying of thirst beside a well went home to bed. Now those in need still do. (0x442C8C) */
 uint32_t bb_dark(uint32_t o) { return in_need(o) ? 0 : MEM32(0x484288); }
+/* His respect for the law, which below 32 sends him to church. That wish is 96 less the law, and so
+ * are hunger and thirst: a thief with none left went to church before he ate or drank, and as hunger
+ * makes people unhappy, and that makes them worse, he starved between church and prison with food and
+ * water in the village. Now church waits while he is in need and something for it is to be had. (0x442CBD) */
+uint32_t bb_law(uint32_t o, uint32_t found) { return found && in_need(o) ? 0xFF : MEM8(o + 0x10D); }
 void bb_call(void) {
     enum { AFIELD = 16 };
     uint32_t he = ARG(0), home = MEM32(g_ecx + 0x1C);

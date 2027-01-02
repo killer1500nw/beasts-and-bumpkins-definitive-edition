@@ -68,7 +68,9 @@ static struct { uint32_t who; int failed, x, y; } g_near;
 static struct { long runs, none; double ms, worst; } g_told;
 extern int g_net_log;
 
-/* Where fences and gates stand; looked up only when a search comes to need it. */
+/* Where fences and gates stand; looked up only when a search comes to need it.
+ * Not those a mission's map made unbreakable (0x800000): the monk of mission 10
+ * opens his yard by taking away the post at its corner, and that is the door. */
 static uint32_t g_fence[CELLS], g_fences;
 static int fence(int at) {
     if (!g_fences) {
@@ -76,7 +78,7 @@ static int fence(int at) {
         if (!++n) memset(g_fence, 0, sizeof g_fence), n = 1;
         g_fences = n;
         for (uint32_t o = MEM32(0x554F98); o; o = MEM32(o + 4))
-            if ((MEM8(o + 0xD4) == 129 || MEM8(o + 0xD4) == 169 || (MEM8(o + 0xD4) == 29 && battle_on())) && !(MEM32(o + 0x9C) & 0x1000) && MEM8(o + 0xD8) < ROW && MEM8(o + 0xD9) < ROW)
+            if ((MEM8(o + 0xD4) == 129 || MEM8(o + 0xD4) == 169 || (MEM8(o + 0xD4) == 29 && battle_on())) && !(MEM32(o + 0x9C) & (battle_on() ? 0x1000u : 0x801000u)) && MEM8(o + 0xD8) < ROW && MEM8(o + 0xD9) < ROW)
                 g_fence[MEM8(o + 0xD9) * ROW + MEM8(o + 0xD8)] = n;
     }
     return g_fence[at] == g_fences;
