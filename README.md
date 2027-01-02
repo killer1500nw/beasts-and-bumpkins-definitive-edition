@@ -19,11 +19,23 @@
 Beasts & Bumpkins is a 1997 real-time strategy game made by Worldweaver and
 published by Electronic Arts, about raising a medieval village: feeding it,
 marrying it off, taxing it and defending it. It had a unique UK sense of humour
-in the style of Bullfrog PC games such as Theme Hospital. It was released only in
+in the style of Bullfrog PC games such as Theme Hospital, with artwork in the style
+of RollerCoaster Tycoon crossed with Theme Park. The Australian magazine Hyper
+described it as part The Settlers, part Warcraft and part The Horde. It was released only in
 Europe and Australia, in the same month and year as Age of Empires. It was not a
-commercial success and is largely forgotten today. It was criticised and compared
+commercial success and is largely forgotten today: by Worldweaver's own count it sold
+just [over 80,000 copies](https://en.wikipedia.org/wiki/Beasts_and_Bumpkins), while Age of Empires had sold
+[about three million](https://www.gamedeveloper.com/design/postmortem-ensemble-studio-s-age-of-empires-ii-age-of-kings) by early 2000. It was criticised and compared
 unfavourably with Age of Empires, above all for its multiplayer, which was
-promised and then cut, and for its awkward interface.
+promised and then cut, and for its awkward interface. Over the years, modern players
+have also criticised its brutal difficulty, and how
+[unclear it is](https://collectionchamber.blogspot.com/p/beasts-bumpkins.html) how to beat its missions.
+
+It has also always been notoriously hard to run on any Windows after XP. EA never
+brought it back as a download, neither on its own platforms nor on GOG, where
+[players still ask for it](https://www.gog.com/dreamlist/game/beasts-bumpkins), and it
+was left as abandonware for decades. That may change in 2027: its makers
+[plan to bring it back themselves](#the-people-who-made-it).
 
 This project sets out to fix that. The game's own code is translated to C
 ("static recompilation") and built as a normal Windows or Linux program, with quality of
@@ -50,10 +62,10 @@ No emulator, no CD in the drive, no installer.
 
 ## Screenshots
 
-![A village in 4K, zoomed out, with a villager chosen: mini map, top bar, building bar, portrait and order buttons](docs/screenshots/village-4k.png)
-*A village in 4K, zoomed out, with a villager chosen. New GUI that resembles the traditional Age of Empires and is more functional*
+![A village in 4K, zoomed out, with 23 soldiers chosen: mini map, top bar, mission objectives, building bar, order buttons and the royal advisor](docs/screenshots/village-4k.png)
+*A big village in 4K, zoomed out, with 23 soldiers chosen. New GUI that resembles the traditional Age of Empires and is more functional*
 
-![The restored information screen about a villager](docs/screenshots/villager-info.png)
+![The restored information screen, about a knight](docs/screenshots/villager-info.png)
 *The restored information screen about each villager (key I)*
 
 ![The main menu, with Quick Play and Multiplayer](docs/screenshots/main-menu.png)
@@ -447,8 +459,13 @@ holds rights in the original game.
 
 Beasts & Bumpkins © 1997 Electronic Arts Ltd. Electronic Arts and Beasts &
 Bumpkins are trademarks or registered trademarks of Electronic Arts in the
-United States and/or other countries. All rights reserved by their owners. Age of
-Empires is a trademark of Microsoft. Names are used only to say what this project is about.
+United States and/or other countries. All rights reserved by their owners. Bullfrog,
+Theme Hospital and Theme Park are trademarks or registered trademarks of Electronic
+Arts. RollerCoaster Tycoon is a trademark of Chris Sawyer, licensed to Atari. Age of
+Empires is a trademark of Microsoft, The Settlers of Ubisoft and Warcraft of Blizzard
+Entertainment. The Horde and Hyper belong to their owners too. None of them has
+anything to do with this project. Names are used only to say what this project is
+about and to compare the game with others.
 
 This repository contains no executable, art, sound, music, video, text or
 translated code of the original game. You must supply your own disc. The program in the
@@ -458,3 +475,14 @@ run without the files from your disc.
 The project's own code is under the [MIT licence](LICENSE), which does not cover
 the original game or anything derived from it. Read [NOTICE.md](NOTICE.md) and
 [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## The people who made it
+
+Worldweaver was a small team in 1997, and still is: most of the game was made by just
+two people, one main programmer and one main artist. The company exists to this day,
+and plans to release the original game soon, free to play in the browser. Its
+[Beasts & Bumpkins page](https://worldweaver.com/store/beasts-and-bumpkins) says the
+browser version is ready and waits only for clearance from everyone involved in the 1997 release.
+
+You will be able to support them there too (this opens soon). Play it for free, or pay
+what you like if you enjoy it: they suggest £5.
